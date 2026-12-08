@@ -1,0 +1,27 @@
+{
+  "name": "ragdoll-playground",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "build:pages": "node scripts/buildPages.mjs",
+    "preview": "vite preview",
+    "bake-anims": "node scripts/bakeAnimations.mjs",
+    "mint-server": "node server/mintServer.mjs"
+  },
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "^0.21.0",
+    "@taquito/beacon-wallet": "^25.2.0",
+    "@taquito/signer": "^25.2.0",
+    "@taquito/taquito": "^25.2.0",
+    "@taquito/utils": "^25.2.0",
+    "dotenv": "^18.0.10",
+    "three": "^0.175.0",
+    "vite-plugin-node-polyfills": "^0.28.0"
+  },
+  "devDependencies": {
+    "vite": "^6.2.0"
+  }
+}

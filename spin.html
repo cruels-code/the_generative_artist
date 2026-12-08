@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>The Generative Artist — Spin Studio</title>
+  <link rel="stylesheet" href="/src/style.css" />
+  <style>
+    /* Spin Studio palette bar, RPM slider & toast matching the unified minimalist gallery theme */
+    .drop-palette-row {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-wrap: wrap;
+      padding: 5px 6px;
+      border-radius: 3px;
+      background: #f4f4f5;
+      border: 1px solid #d4d4d8;
+    }
+    .hud-swatch-btn {
+      width: 16px;
+      height: 16px;
+      border-radius: 2px;
+      border: 1px solid #d4d4d8;
+      cursor: pointer;
+      transition: transform 0.12s ease, border-color 0.12s ease;
+    }
+    .hud-swatch-btn:hover {
+      transform: scale(1.12);
+      border-color: #18181b;
+    }
+    .hud-swatch-sep {
+      width: 1px;
+      height: 14px;
+      background: #d4d4d8;
+      margin: 0 2px;
+    }
+    .hud-canvas-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 1px 5px 1px 3px;
+      border-radius: 3px;
+      border: 1px dashed #a1a1aa;
+      background: #ffffff;
+      font-size: 9.5px;
+      font-weight: 600;
+      color: #3f3f46;
+      cursor: pointer;
+    }
+    .hud-canvas-chip:hover {
+      border-color: #18181b;
+      color: #18181b;
+    }
+    .hud-canvas-dot {
+      width: 11px;
+      height: 11px;
+      border-radius: 2px;
+      border: 1px solid #d4d4d8;
+    }
+    .spin-rpm-box {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 6px 7px;
+      border-radius: 3px;
+      background: #f4f4f5;
+      border: 1px solid #d4d4d8;
+    }
+    .spin-rpm-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 10px;
+      font-weight: 600;
+      color: #3f3f46;
+      letter-spacing: 0.03em;
+    }
+    .spin-rpm-head strong {
+      color: #18181b;
+      font-variant-numeric: tabular-nums;
+    }
+    .spin-rpm-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .spin-rpm-row input[type="range"] {
+      flex: 1;
+      accent-color: #18181b;
+      cursor: pointer;
+    }
+    .spin-dir-btn {
+      padding: 2px 6px;
+      font-size: 9.5px;
+      font-weight: 700;
+      border-radius: 3px;
+      border: 1px solid #d4d4d8;
+      background: #ffffff;
+      color: #18181b;
+      cursor: pointer;
+      min-width: 38px;
+    }
+    .spin-dir-btn:hover {
+      background: #e4e4e7;
+    }
+    .spin-slomo-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 4px;
+    }
+    .spin-speed-btn {
+      padding: 3px 0;
+      font-size: 9.5px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      border-radius: 3px;
+      border: 1px solid #d4d4d8;
+      background: #ffffff;
+      color: #3f3f46;
+      cursor: pointer;
+      transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+    }
+    .spin-speed-btn:hover {
+      background: #e4e4e7;
+      color: #18181b;
+    }
+    .spin-speed-btn.active {
+      background: #18181b;
+      border-color: #18181b;
+      color: #ffffff;
+    }
+    .btn-go {
+      width: 100%;
+      background: #16a34a !important;
+      border-color: #15803d !important;
+      color: #ffffff !important;
+      font-weight: 700 !important;
+      letter-spacing: 0.06em;
+    }
+    .btn-go:hover {
+      background: #15803d !important;
+    }
+    .btn-go.hidden,
+    .btn.hidden {
+      display: none !important;
+    }
+    #toast {
+      position: fixed;
+      top: 16px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-12px);
+      z-index: 45;
+      background: #ffffff;
+      border: 1px solid #d4d4d8;
+      color: #18181b;
+      padding: 7px 14px;
+      border-radius: 4px;
+      font-size: 11.5px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
+    }
+    #toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+
+  <!-- Collapsible Spin Studio Controls (Top Right — exact match to Pendulum Lab & Drop Studio) -->
+  <aside id="controls" class="hud-card">
+    <div class="controls-header">
+      <span>SPIN STUDIO</span>
+      <button id="btn-collapse" class="icon-btn" type="button" title="Collapse panel">−</button>
+    </div>
+
+    <div id="controls-body">
+      <button id="btn-panel-wallet" class="btn" type="button" style="width: 100%;">Connect Wallet</button>
+      <button id="btn-open-mint" class="btn btn-mint" type="button" style="width: 100%;">Mint</button>
+      <button id="btn-colors" class="btn" type="button" style="width: 100%;">
+        Paint &amp; Paper <kbd>P</kbd>
+      </button>
+      <div class="btn-grid">
+        <button id="btn-transfer-pendulum" class="btn btn-transfer" type="button">Paper &rarr; Pendulum</button>
+        <button id="btn-transfer-drop" class="btn btn-transfer" type="button">Paper &rarr; Drop</button>
+      </div>
+      <button id="btn-download" class="btn" type="button" style="width: 100%;">
+        Download PNG
+      </button>
+
+      <div id="hud-palette-row" class="drop-palette-row"></div>
+
+      <div class="spin-rpm-box">
+        <div class="spin-rpm-head">
+          <span>TURNTABLE SPEED</span>
+          <strong id="val-rpm">28 RPM</strong>
+        </div>
+        <div class="spin-rpm-row">
+          <input id="sl-rpm" type="range" min="0" max="60" step="1" value="28" />
+          <button id="btn-spin-dir" class="spin-dir-btn" type="button" title="Reverse spin direction">CCW</button>
+        </div>
+      </div>
+
+      <div class="spin-rpm-box">
+        <div class="spin-rpm-head">
+          <span>PAINT VISCOSITY</span>
+          <strong id="val-viscosity">Gloss</strong>
+        </div>
+        <div class="spin-rpm-row">
+          <input id="sl-viscosity" type="range" min="0" max="100" step="1" value="38" />
+        </div>
+      </div>
+
+      <div class="spin-rpm-box">
+        <div class="spin-rpm-head">
+          <span>SLOW-MO <kbd>S</kbd></span>
+          <strong id="val-slomo">1.0×</strong>
+        </div>
+        <div id="spin-speed-group" class="spin-slomo-row">
+          <button class="spin-speed-btn active" type="button" data-scale="1">1×</button>
+          <button class="spin-speed-btn" type="button" data-scale="0.5">0.5×</button>
+          <button class="spin-speed-btn" type="button" data-scale="0.25">0.25×</button>
+          <button class="spin-speed-btn" type="button" data-scale="0.1">0.1×</button>
+        </div>
+      </div>
+
+      <div class="btn-grid">
+        <button id="btn-go" class="btn btn-go" type="button">GO! <kbd>Space</kbd></button>
+        <button id="btn-pause" class="btn hidden" type="button">Pause <kbd>Space</kbd></button>
+        <button id="btn-clear" class="btn" type="button">Clear <kbd>C</kbd></button>
+      </div>
+
+      <div class="toggle-list">
+        <label class="toggle-row">
+          <input id="chk-top-view" type="checkbox" />
+          <span>Top-Down View <kbd>V</kbd></span>
+        </label>
+      </div>
+
+      <div class="hint-bar">
+        Dropped: <strong id="stat-dropped">0</strong> · <strong id="stat-phase">READY</strong> · 3480×3480
+      </div>
+    </div>
+  </aside>
+
+  <!-- Photoshop-Style First-Load Paint & Canvas Color Selector Modal -->
+  <div id="color-setup-modal" class="cp-overlay hidden">
+    <div class="cp-card">
+      <div class="cp-header">
+        <div>
+          <div class="cp-title">STUDIO COLOUR SETUP</div>
+          <div class="cp-subtitle">Choose your generative mode, paint colours &amp; watercolor paper</div>
+        </div>
+        <div class="cp-presets">
+          <select id="cp-preset-select" class="cp-preset-select" aria-label="Colour palette preset"></select>
+        </div>
+      </div>
+
+      <!-- Generative Mode Selector (Pendulum vs Drop vs Spin) -->
+      <div id="cp-mode-picker" class="cp-mode-picker" role="radiogroup" aria-label="Generative mode">
+        <button type="button" class="cp-mode-btn" data-mode="pendulum" aria-pressed="false">
+          <span class="cp-mode-name">PENDULUM</span>
+          <span class="cp-mode-desc">Wrecking ball · Paint tins &amp; splatters</span>
+        </button>
+        <button type="button" class="cp-mode-btn" data-mode="drop" aria-pressed="false">
+          <span class="cp-mode-name">DROP</span>
+          <span class="cp-mode-desc">Falling ragdolls · Body imprints &amp; footprints</span>
+        </button>
+        <button type="button" class="cp-mode-btn active" data-mode="spin" aria-pressed="true">
+          <span class="cp-mode-name">SPIN</span>
+          <span class="cp-mode-desc">Rotating paper · Centrifugal paint fling</span>
+        </button>
+      </div>
+
+      <div class="cp-body">
+        <div class="cp-picker-col">
+          <div class="cp-sv-wrap">
+            <canvas id="cp-sv-canvas" width="240" height="240"></canvas>
+            <div id="cp-sv-cursor" class="cp-sv-cursor"></div>
+          </div>
+          <div class="cp-hue-wrap">
+            <canvas id="cp-hue-canvas" width="26" height="240"></canvas>
+            <div id="cp-hue-cursor" class="cp-hue-cursor"></div>
+          </div>
+        </div>
+
+        <div class="cp-side-col">
+          <div id="cp-slots-list" class="cp-slots-scroll"></div>
+
+          <div class="cp-add-row">
+            <button id="cp-add-color-btn" type="button" class="cp-add-btn">+ Add Color</button>
+            <button id="cp-paper-slot-btn" type="button" class="cp-slot-btn cp-slot-paper">
+              <span class="cp-slot-swatch"></span>
+              <span class="cp-slot-name">Canvas</span>
+              <span class="cp-slot-hex">#FAF6EE</span>
+            </button>
+          </div>
+
+          <div class="cp-readout">
+            <div id="cp-preview-swatch" class="cp-preview-swatch"></div>
+            <div class="cp-inputs">
+              <label class="cp-field cp-field-hex">
+                <span>HEX</span>
+                <input id="cp-hex" type="text" maxlength="7" value="#E0202A" spellcheck="false" />
+              </label>
+              <div class="cp-rgb-row">
+                <label class="cp-field"><span>R</span><input id="cp-r" type="number" min="0" max="255" value="224" /></label>
+                <label class="cp-field"><span>G</span><input id="cp-g" type="number" min="0" max="255" value="32" /></label>
+                <label class="cp-field"><span>B</span><input id="cp-b" type="number" min="0" max="255" value="42" /></label>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="cp-footer">
+        <button id="cp-start-btn" class="btn btn-primary cp-start-btn" type="button">Start Spin Painting</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tezos Shadownet / objkt.com Mint Floor Modal -->
+  <div id="mint-modal" class="cp-overlay hidden">
+    <div class="cp-card mint-card">
+      <div class="cp-header">
+        <div>
+          <div class="cp-title">MINT FLOOR ON TEZOS <span id="mint-network-badge" class="mint-net-badge">SHADOWNET</span></div>
+          <div class="cp-subtitle">Full 3480×3480 PNG + &lt;2 MB cover · Minted 1/1 into the artist's objkt collection</div>
+        </div>
+        <button id="mint-close-btn" class="icon-btn" type="button" title="Close">×</button>
+      </div>
+
+      <div id="mint-server-notice" class="mint-notice hidden"></div>
+
+      <div class="mint-body">
+        <div class="mint-preview-col">
+          <div class="mint-preview-frame">
+            <img id="mint-preview-img" alt="Floor preview" />
+          </div>
+          <div id="mint-asset-meta" class="mint-asset-meta">Preparing 3480×3480 PNG…</div>
+        </div>
+
+        <div class="mint-form-col">
+          <div class="mint-wallet-bar">
+            <span id="mint-wallet-status" class="mint-wallet-status">No Tezos wallet connected</span>
+            <button id="mint-wallet-btn" class="btn" type="button">Connect Wallet</button>
+          </div>
+
+          <div class="mint-field">
+            <span>TITLE</span>
+            <div id="mint-title-display" class="mint-readonly-box">Generative Floor Print</div>
+          </div>
+
+          <div class="mint-field">
+            <span>DESCRIPTION</span>
+            <div id="mint-desc-display" class="mint-readonly-box mint-readonly-desc">A unique 3480×3480 archival floor print from a generative art study by cruel-art.com
+
+Captured live from the Ragdoll Artist's Playground.</div>
+          </div>
+
+          <div class="mint-traits-wrap">
+            <span class="mint-traits-label">PROPERTIES</span>
+            <div id="mint-traits" class="mint-traits"></div>
+          </div>
+
+          <div id="mint-status-box" class="mint-status hidden"></div>
+        </div>
+      </div>
+
+      <div class="mint-footer">
+        <div class="mint-price-wrap">
+          <span class="mint-price-label">MINT PRICE</span>
+          <strong id="mint-price-badge">10 XTZ</strong>
+        </div>
+        <button id="mint-submit-btn" class="btn btn-mint mint-submit-btn" type="button" disabled>Connect Wallet to Mint</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Loading Overlay -->
+  <div id="loader">
+    <div class="loader-inner">
+      <div class="loader-title">THE GENERATIVE ARTIST</div>
+      <div class="loader-bar-track">
+        <div id="loader-bar-fill"></div>
+      </div>
+      <div id="loader-status" class="hidden"></div>
+    </div>
+  </div>
+
+  <div id="toast"></div>
+
+  <script type="module" src="/src/spinMain.js"></script>
+</body>
+</html>

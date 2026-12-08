@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.env
+.env.local
+.restore-points/
+server/mint-ledger.json
+public/textures/
+public/model/face-down/
+public/model/face-up/
+public/model/walking/
+public/model/drunk-pack/
+public/model/male-locomotion-pack/
+public/model/picking-up/
+public/model/warehouse/textures/WetConcrete_*

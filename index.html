@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>The Generative Artist</title>
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <div id="app"></div>
+
+  <!-- Live Telemetry Pill (Top Left) -->
+  <div id="telemetry" class="hud-card">
+    <div class="title-row">
+      <span class="dot" id="state-dot"></span>
+      <span class="title">RAGDOLL PLAYGROUND</span>
+      <span class="badge" id="state-badge">STANDING</span>
+    </div>
+    <div class="metrics-row">
+      <div class="metric">
+        <span class="metric-label">IMPACT</span>
+        <span class="metric-val" id="metric-impact">0.0 m/s</span>
+      </div>
+      <div class="metric">
+        <span class="metric-label">LAUNCH</span>
+        <span class="metric-val" id="metric-dist">0.0 m</span>
+      </div>
+      <div class="metric">
+        <span class="metric-label">SPEED</span>
+        <span class="metric-val" id="metric-speed">1.00x</span>
+      </div>
+      <div class="metric">
+        <span class="metric-label">FPS</span>
+        <span class="metric-val" id="metric-fps">60</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Collapsible Playground Controls (Top Right) -->
+  <aside id="controls" class="hud-card">
+    <div class="controls-header">
+      <span>PENDULUM LAB</span>
+      <button id="btn-collapse" class="icon-btn" type="button" title="Collapse panel">−</button>
+    </div>
+
+    <div id="controls-body">
+      <button id="btn-panel-wallet" class="btn" type="button" style="width: 100%;">Connect Wallet</button>
+      <button id="btn-open-mint" class="btn btn-mint" type="button" style="width: 100%;">Mint</button>
+      <button id="btn-open-colors" class="btn" type="button" style="width: 100%;">Paint &amp; Paper</button>
+      <div class="btn-grid">
+        <button id="btn-transfer-drop" class="btn btn-transfer" type="button">Paper &rarr; Drop</button>
+        <button id="btn-transfer-spin" class="btn btn-transfer" type="button">Paper &rarr; Spin</button>
+      </div>
+      <button id="btn-export-floor" class="btn" type="button" style="width: 100%;">Download PNG</button>
+
+      <div class="toggle-list">
+        <label class="toggle-row">
+          <input id="chk-impact-slomo" type="checkbox" />
+          <span>Slow-Mo on Impact</span>
+        </label>
+        <label class="toggle-row">
+          <input id="chk-follow" type="checkbox" />
+          <span>Follow Ragdoll</span>
+        </label>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Photoshop-Style First-Load Paint & Paper Color Selector Modal -->
+  <div id="color-setup-modal" class="cp-overlay hidden">
+    <div class="cp-card">
+      <div class="cp-header">
+        <div>
+          <div class="cp-title">STUDIO COLOUR SETUP</div>
+          <div id="cp-subtitle" class="cp-subtitle">Choose your generative mode, paint colours &amp; watercolor paper</div>
+        </div>
+        <div class="cp-presets">
+          <select id="cp-preset-select" class="cp-preset-select" aria-label="Colour palette preset"></select>
+        </div>
+      </div>
+
+      <!-- Generative Mode Selector (Pendulum vs Drop vs Spin) -->
+      <div id="cp-mode-picker" class="cp-mode-picker" role="radiogroup" aria-label="Generative mode">
+        <button type="button" class="cp-mode-btn active" data-mode="pendulum" aria-pressed="true">
+          <span class="cp-mode-name">PENDULUM</span>
+          <span class="cp-mode-desc">Wrecking ball · Paint tins &amp; splatters</span>
+        </button>
+        <button type="button" class="cp-mode-btn" data-mode="drop" aria-pressed="false">
+          <span class="cp-mode-name">DROP</span>
+          <span class="cp-mode-desc">Falling ragdolls · Body imprints &amp; footprints</span>
+        </button>
+        <button type="button" class="cp-mode-btn" data-mode="spin" aria-pressed="false">
+          <span class="cp-mode-name">SPIN</span>
+          <span class="cp-mode-desc">Rotating paper · Centrifugal paint fling</span>
+        </button>
+      </div>
+
+      <div class="cp-body">
+        <!-- Photoshop-Style SV Square + Vertical Hue Bar -->
+        <div class="cp-picker-col">
+          <div class="cp-sv-wrap">
+            <canvas id="cp-sv-canvas" width="240" height="240"></canvas>
+            <div id="cp-sv-cursor" class="cp-sv-cursor"></div>
+          </div>
+          <div class="cp-hue-wrap">
+            <canvas id="cp-hue-canvas" width="26" height="240"></canvas>
+            <div id="cp-hue-cursor" class="cp-hue-cursor"></div>
+          </div>
+        </div>
+
+        <!-- Target Slots + Hex / RGB Controls -->
+        <div class="cp-side-col">
+          <div id="cp-slots-list" class="cp-slots"></div>
+          <button id="cp-add-color-btn" type="button" class="cp-add-color-btn">+ Add Colour (4/8)</button>
+          <button id="cp-paper-slot-btn" type="button" class="cp-slot-btn cp-slot-paper">
+            <span class="cp-slot-swatch"></span>
+            <span class="cp-slot-name">Watercolor Paper</span>
+            <span class="cp-slot-hex">#FAF6EE</span>
+          </button>
+
+          <div class="cp-readout">
+            <div id="cp-preview-swatch" class="cp-preview-swatch"></div>
+            <div class="cp-inputs">
+              <label class="cp-field cp-field-hex">
+                <span>HEX</span>
+                <input id="cp-hex" type="text" maxlength="7" value="#E01E26" spellcheck="false" />
+              </label>
+              <div class="cp-rgb-row">
+                <label class="cp-field"><span>R</span><input id="cp-r" type="number" min="0" max="255" value="224" /></label>
+                <label class="cp-field"><span>G</span><input id="cp-g" type="number" min="0" max="255" value="30" /></label>
+                <label class="cp-field"><span>B</span><input id="cp-b" type="number" min="0" max="255" value="38" /></label>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="cp-footer">
+        <button id="cp-start-btn" class="btn btn-primary cp-start-btn" type="button">Start Painting</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tezos Shadownet / objkt.com Mint Floor Modal -->
+  <div id="mint-modal" class="cp-overlay hidden">
+    <div class="cp-card mint-card">
+      <div class="cp-header">
+        <div>
+          <div class="cp-title">MINT FLOOR ON TEZOS <span id="mint-network-badge" class="mint-net-badge">SHADOWNET</span></div>
+          <div class="cp-subtitle">Full 3480×3480 PNG + &lt;2 MB cover · Minted 1/1 into the artist's objkt collection</div>
+        </div>
+        <button id="mint-close-btn" class="icon-btn" type="button" title="Close">×</button>
+      </div>
+
+      <div id="mint-server-notice" class="mint-notice hidden"></div>
+
+      <div class="mint-body">
+        <div class="mint-preview-col">
+          <div class="mint-preview-frame">
+            <img id="mint-preview-img" alt="Floor preview" />
+          </div>
+          <div id="mint-asset-meta" class="mint-asset-meta">Preparing 3480×3480 PNG…</div>
+        </div>
+
+        <div class="mint-form-col">
+          <div class="mint-wallet-bar">
+            <span id="mint-wallet-status" class="mint-wallet-status">No Tezos wallet connected</span>
+            <button id="mint-wallet-btn" class="btn" type="button">Connect Wallet</button>
+          </div>
+
+          <div class="mint-field">
+            <span>TITLE</span>
+            <div id="mint-title-display" class="mint-readonly-box">Generative Floor Print</div>
+          </div>
+
+          <div class="mint-field">
+            <span>DESCRIPTION</span>
+            <div id="mint-desc-display" class="mint-readonly-box mint-readonly-desc">A unique 3480×3480 archival floor print from a generative art study by cruel-art.com
+
+Captured live from the Ragdoll Artist's Playground.</div>
+          </div>
+
+          <div class="mint-traits-wrap">
+            <span class="mint-traits-label">PROPERTIES</span>
+            <div id="mint-traits" class="mint-traits"></div>
+          </div>
+
+          <div id="mint-status-box" class="mint-status hidden"></div>
+        </div>
+      </div>
+
+      <div class="mint-footer">
+        <div class="mint-price-wrap">
+          <span class="mint-price-label">MINT PRICE</span>
+          <strong id="mint-price-badge">10 XTZ</strong>
+        </div>
+        <button id="mint-submit-btn" class="btn btn-mint mint-submit-btn" type="button" disabled>Connect Wallet to Mint</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Loader Overlay -->
+  <div id="loader">
+    <div class="loader-inner">
+      <div class="loader-title">THE GENERATIVE ARTIST</div>
+      <div class="loader-bar-track">
+        <div id="loader-bar-fill"></div>
+      </div>
+      <div id="loader-status" class="hidden"></div>
+    </div>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
