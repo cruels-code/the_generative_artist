@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { HumanoidRagdoll } from './ragdoll.js';
@@ -118,14 +118,13 @@ async function init() {
   });
   // Keep pendulum cocked during first-load color selection; releases when user clicks Start Painting!
 
-  // Load Old Man Model (Old Russian Guy.Fbx)
+  // Load Old Man Model (optimized old-man.glb)
   setProgress(24, 'Loading Old Man model...');
-  const fbxLoader = new FBXLoader();
-  fbxLoader.setResourcePath('./model/old-man/textures/');
+  const gltfLoader = new GLTFLoader();
   const fbx = await new Promise((resolve, reject) => {
-    fbxLoader.load(
-      './model/old-man/Old Russian Guy.Fbx',
-      (obj) => resolve(obj),
+    gltfLoader.load(
+      './model/old-man/old-man.glb',
+      (gltf) => resolve(gltf.scene),
       (xhr) => {
         if (xhr.total > 0) {
           const pct = 24 + (xhr.loaded / xhr.total) * 68;

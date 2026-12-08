@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js';
 import { COLLISION_BITS, makeCollisionGroups } from './ragdoll.js';
 import { buildWarehouseGallery } from './warehouseGallery.js';
@@ -138,10 +138,11 @@ function loadWarehouseEnvironment(warehouseRoot, fallbackFloorMesh, floorColor =
   });
   applyWarehouseOcclusionShader(emissiveMat, occlusionUniforms);
 
-  const fbxLoader = new FBXLoader();
-  fbxLoader.load(
-    './model/warehouse/Warehouse.fbx',
-    (fbx) => {
+  const gltfLoader = new GLTFLoader();
+  gltfLoader.load(
+    './model/warehouse/warehouse.glb',
+    (gltf) => {
+      const fbx = gltf.scene;
       fbx.scale.setScalar(WAREHOUSE_SCALE);
       fbx.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(fbx);
@@ -175,7 +176,7 @@ function loadWarehouseEnvironment(warehouseRoot, fallbackFloorMesh, floorColor =
     },
     undefined,
     (err) => {
-      console.warn('[arena] Could not load Warehouse.fbx:', err);
+      console.warn('[arena] Could not load warehouse.glb:', err);
     }
   );
 

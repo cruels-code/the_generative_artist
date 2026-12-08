@@ -9,6 +9,7 @@
     "build:pages": "node scripts/buildPages.mjs",
     "preview": "vite preview",
     "bake-anims": "node scripts/bakeAnimations.mjs",
+    "optimize-models": "node scripts/optimizeModels.mjs",
     "mint-server": "node server/mintServer.mjs"
   },
   "dependencies": {

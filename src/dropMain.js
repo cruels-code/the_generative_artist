@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import RAPIER from '@dimforge/rapier3d-compat';
@@ -2215,14 +2215,13 @@ async function init() {
   printsOverlayMesh.receiveShadow = true;
   scene.add(printsOverlayMesh);
 
-  // Load Old Man FBX once as a template
+  // Load Old Man GLB once as a template
   setProgress(26, 'Loading Old Man model...');
-  const fbxLoader = new FBXLoader();
-  fbxLoader.setResourcePath('./model/old-man/textures/');
+  const gltfLoader = new GLTFLoader();
   const templateFbx = await new Promise((resolve, reject) => {
-    fbxLoader.load(
-      './model/old-man/Old Russian Guy.Fbx',
-      (obj) => resolve(obj),
+    gltfLoader.load(
+      './model/old-man/old-man.glb',
+      (gltf) => resolve(gltf.scene),
       (xhr) => {
         if (xhr.total > 0) {
           const pct = 26 + (xhr.loaded / xhr.total) * 64;

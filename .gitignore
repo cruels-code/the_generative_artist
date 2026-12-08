@@ -11,4 +11,8 @@ public/model/walking/
 public/model/drunk-pack/
 public/model/male-locomotion-pack/
 public/model/picking-up/
+public/model/old-man/Old Russian Guy.Fbx
+public/model/old-man/textures/
+public/model/warehouse/Warehouse.fbx
 public/model/warehouse/textures/WetConcrete_*
+scripts/.tmp-tex/
