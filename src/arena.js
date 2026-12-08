@@ -229,11 +229,16 @@ function buildWarehouseEmissiveLighting(scene, renderer) {
   }
 
   // Overhead central fixture spotlight providing crisp studio shadow projection onto floor & paper
+  const isMobile =
+    typeof navigator !== 'undefined' &&
+    (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+      (navigator.maxTouchPoints > 1 && Math.min(window.innerWidth, window.innerHeight) < 900));
+  const shadowSize = isMobile ? 1024 : 2048;
   const spotLight = new THREE.SpotLight(0xfff6e6, 110, 38, Math.PI * 0.46, 0.85, 1.45);
   spotLight.position.set(0, 7.38, 0);
   spotLight.target.position.set(0, 0, 0);
   spotLight.castShadow = true;
-  spotLight.shadow.mapSize.set(2048, 2048);
+  spotLight.shadow.mapSize.set(shadowSize, shadowSize);
   spotLight.shadow.camera.near = 0.5;
   spotLight.shadow.camera.far = 38.0;
   spotLight.shadow.radius = 4.5;

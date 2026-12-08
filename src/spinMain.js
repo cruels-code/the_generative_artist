@@ -20,9 +20,13 @@ if (import.meta.hot) {
   import.meta.hot.dispose(() => window.location.reload());
 }
 
-const MASTER_SIZE = 3480;
-const DISPLAY_SIZE = MASTER_SIZE / 2; // 1740x1740 live GPU display (4x less VRAM/upload; master stays 3480x3480!)
-const BUMP_SIZE = 1024;
+const IS_MOBILE =
+  /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+  (navigator.maxTouchPoints > 1 && Math.min(window.innerWidth, window.innerHeight) < 900);
+
+const MASTER_SIZE = IS_MOBILE ? 2000 : 3480;
+const DISPLAY_SIZE = MASTER_SIZE / 2; // 1000x1000 on mobile / 1740x1740 on desktop (exact TILE_GRID=10 tiles)
+const BUMP_SIZE = IS_MOBILE ? 512 : 1024;
 const TILE_GRID = 10; // 10x10 dirty color tiles -> exact 348x348 master -> 174x174 display tiles!
 const TILE_SIZE = MASTER_SIZE / TILE_GRID; // 348
 const DISPLAY_TILE_SIZE = DISPLAY_SIZE / TILE_GRID; // 174
@@ -423,14 +427,21 @@ class BodyContactScanner {
     this._prevClearColor = new THREE.Color();
 
     this.isWebGL2 = !!(renderer.capabilities && renderer.capabilities.isWebGL2);
+    this.usePbo = !IS_MOBILE && this.isWebGL2;
     this.pbo = null;
     this.pendingJob = null;
-    if (this.isWebGL2) {
-      const gl = renderer.getContext();
-      this.pbo = gl.createBuffer();
-      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.pbo);
-      gl.bufferData(gl.PIXEL_PACK_BUFFER, this.pixelBuf.byteLength, gl.STREAM_READ);
-      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    if (this.usePbo) {
+      try {
+        const gl = renderer.getContext();
+        this.pbo = gl.createBuffer();
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.pbo);
+        gl.bufferData(gl.PIXEL_PACK_BUFFER, this.pixelBuf.byteLength, gl.STREAM_READ);
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+      } catch (err) {
+        console.warn('[spin] PBO setup failed, falling back to readRenderTargetPixels:', err);
+        this.usePbo = false;
+        this.pbo = null;
+      }
     }
   }
 
@@ -445,18 +456,30 @@ class BodyContactScanner {
   }
 
   pollCompletedScan() {
-    if (!this.pendingJob || !this.isWebGL2) return null;
+    if (!this.pendingJob || !this.usePbo) return null;
     const gl = this.renderer.getContext();
     const job = this.pendingJob;
-    const status = gl.clientWaitSync(job.sync, 0, 0);
-    if (status === gl.TIMEOUT_EXPIRED) return null;
-    gl.deleteSync(job.sync);
-    this.pendingJob = null;
-    if (status === gl.WAIT_FAILED || job.meta.cancelled) return null;
-    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.pbo);
-    gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, this.pixelBuf);
-    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-    return { pixels: this.pixelBuf, meta: job.meta };
+    if (!job.sync) {
+      this.pendingJob = null;
+      return null;
+    }
+    try {
+      const status = gl.clientWaitSync(job.sync, 0, 0);
+      if (status === gl.TIMEOUT_EXPIRED) return null;
+      gl.deleteSync(job.sync);
+      this.pendingJob = null;
+      if (status === gl.WAIT_FAILED || job.meta.cancelled) return null;
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.pbo);
+      gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, this.pixelBuf);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+      return { pixels: this.pixelBuf, meta: job.meta };
+    } catch (err) {
+      console.warn('[spin] PBO poll fallback:', err);
+      this.pendingJob = null;
+      this.usePbo = false;
+      try { gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); } catch (_) {}
+      return null;
+    }
   }
 
   beginScanRagdoll(ragdollModel, wx, wz, meta) {
@@ -488,35 +511,46 @@ class BodyContactScanner {
     scene.fog = null;
     renderer.shadowMap.autoUpdate = false;
 
-    renderer.setRenderTarget(this.rt);
-    renderer.autoClear = true;
-    renderer.setClearColor(this._clearColor, 0);
-    renderer.clear(true, true, false);
-    renderer.render(scene, this.camera);
-
     let immediateResult = null;
-    if (this.isWebGL2 && this.pbo) {
-      const gl = renderer.getContext();
-      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.pbo);
-      gl.readPixels(0, 0, CONTACT_RT_SIZE, CONTACT_RT_SIZE, gl.RGBA, gl.UNSIGNED_BYTE, 0);
-      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-      const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-      gl.flush();
-      this.pendingJob = { sync, meta };
-    } else {
-      renderer.readRenderTargetPixels(this.rt, 0, 0, CONTACT_RT_SIZE, CONTACT_RT_SIZE, this.pixelBuf);
-      immediateResult = { pixels: this.pixelBuf, meta };
-    }
+    try {
+      renderer.setRenderTarget(this.rt);
+      renderer.autoClear = true;
+      renderer.setClearColor(this._clearColor, 0);
+      renderer.clear(true, true, false);
+      renderer.render(scene, this.camera);
 
-    renderer.setRenderTarget(prevTarget);
-    renderer.setClearColor(this._prevClearColor, prevClearAlpha);
-    renderer.autoClear = prevAutoClear;
-    renderer.shadowMap.autoUpdate = prevShadowAuto;
-    scene.overrideMaterial = prevOverride;
-    scene.background = prevBg;
-    scene.fog = prevFog;
-    for (let i = 0; i < scene.children.length; i++) {
-      scene.children[i].visible = savedVis[i];
+      if (this.usePbo && this.pbo) {
+        const gl = renderer.getContext();
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.pbo);
+        gl.readPixels(0, 0, CONTACT_RT_SIZE, CONTACT_RT_SIZE, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+        const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+        gl.flush();
+        if (sync) {
+          this.pendingJob = { sync, meta };
+        } else {
+          renderer.readRenderTargetPixels(this.rt, 0, 0, CONTACT_RT_SIZE, CONTACT_RT_SIZE, this.pixelBuf);
+          immediateResult = { pixels: this.pixelBuf, meta };
+        }
+      } else {
+        renderer.readRenderTargetPixels(this.rt, 0, 0, CONTACT_RT_SIZE, CONTACT_RT_SIZE, this.pixelBuf);
+        immediateResult = { pixels: this.pixelBuf, meta };
+      }
+    } catch (err) {
+      console.warn('[spin] contact scan fallback:', err);
+      this.usePbo = false;
+      this.pendingJob = null;
+    } finally {
+      renderer.setRenderTarget(prevTarget);
+      renderer.setClearColor(this._prevClearColor, prevClearAlpha);
+      renderer.autoClear = prevAutoClear;
+      renderer.shadowMap.autoUpdate = prevShadowAuto;
+      scene.overrideMaterial = prevOverride;
+      scene.background = prevBg;
+      scene.fog = prevFog;
+      for (let i = 0; i < scene.children.length; i++) {
+        scene.children[i].visible = savedVis[i];
+      }
     }
 
     return immediateResult;
@@ -2435,29 +2469,32 @@ class SpinFluidDroplets {
 }
 
 function coatModelInPaint(model, hexColor) {
-  const paintColor = new THREE.Color(hexColor);
-  const materials = [];
+  const sharedMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(hexColor),
+    roughness: 0.24,
+    metalness: 0.04,
+    transparent: true,
+    opacity: 0.0,
+    depthWrite: true,
+  });
+  const materials = [sharedMat];
   const meshes = [];
   model.traverse((obj) => {
     if (!obj.isMesh || !obj.material) return;
+    const matNames = (Array.isArray(obj.material) ? obj.material : [obj.material])
+      .map((m) => (m && m.name) || '')
+      .join(' ');
+    if (/EyeMoisture|Cornea|TearLine|EyeOcclusion|Eyelash/i.test(`${matNames} ${obj.name || ''}`)) {
+      obj.visible = false;
+      return;
+    }
     meshes.push(obj);
     obj.castShadow = false;
-    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-    const coated = mats.map((m) => {
-      const mat = new THREE.MeshStandardMaterial({
-        color: paintColor.clone(),
-        normalMap: m.normalMap || null,
-        normalScale: m.normalScale ? m.normalScale.clone() : new THREE.Vector2(1, 1),
-        roughness: 0.24,
-        metalness: 0.04,
-        transparent: true,
-        opacity: 0.0,
-        depthWrite: true,
-      });
-      materials.push(mat);
-      return mat;
-    });
-    obj.material = Array.isArray(obj.material) ? coated : coated[0];
+    if (Array.isArray(obj.material)) {
+      obj.material = obj.material.map(() => sharedMat);
+    } else {
+      obj.material = sharedMat;
+    }
   });
   return { materials, meshes };
 }
@@ -2467,8 +2504,12 @@ async function init() {
   await RAPIER.init();
 
   const container = document.getElementById('app');
-  const dpr = Math.min(window.devicePixelRatio, 1.5);
-  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  const dpr = Math.min(window.devicePixelRatio, IS_MOBILE ? 1.0 : 1.5);
+  const renderer = new THREE.WebGLRenderer({ antialias: !IS_MOBILE, powerPreference: 'high-performance' });
+  renderer.domElement.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    console.warn('[spin] WebGL context lost');
+  });
   renderer.setPixelRatio(dpr);
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.shadowMap.enabled = true;
@@ -2956,6 +2997,7 @@ async function init() {
         standYaw: dropYaw,
         autoStandUp: true,
         autoWalkBack: true,
+        enableSoftBody: false,
         onStandUpComplete: () => {
           startWalkOffPaper(agent);
         },
@@ -4180,7 +4222,11 @@ async function init() {
       if (!currentDropAgent) {
         nextDropDelay -= dt;
         if (nextDropDelay <= 0) {
-          spawnSpinDropMan();
+          try {
+            spawnSpinDropMan();
+          } catch (err) {
+            console.error('[spin] spawnSpinDropMan error:', err);
+          }
         }
       }
     }
@@ -4424,8 +4470,8 @@ async function init() {
         const pelClear = Math.abs(pLoc.lx) > STAGE_HALF + 0.35 || Math.abs(pLoc.lz) > STAGE_HALF + 0.35;
         const chClear = Math.abs(cLoc.lx) > STAGE_HALF + 0.35 || Math.abs(cLoc.lz) > STAGE_HALF + 0.35;
 
-        // Safety timeout if stuck >20s while spinning; otherwise wait until he gets up / walks / flings clear!
-        const timedOut = Math.abs(spinOmega) > 0.25 && agent.landedTime > 20.0;
+        // Safety timeout if stuck >20s while spinning (or >26s anytime); otherwise wait until he gets up / walks / flings clear!
+        const timedOut = (Math.abs(spinOmega) > 0.25 && agent.landedTime > 20.0) || agent.landedTime > 26.0;
         if ((pelClear && chClear) || timedOut) {
           agent.clearedPaper = true;
           agent.postClearTimer = POST_CLEAR_LINGER;

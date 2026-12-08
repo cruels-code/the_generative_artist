@@ -20,9 +20,13 @@ if (import.meta.hot) {
   import.meta.hot.dispose(() => window.location.reload());
 }
 
-const MASTER_SIZE = 3480;
-const BUMP_SIZE = 1024;
-const OUTER_SIZE = 1024;
+const IS_MOBILE =
+  /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+  (navigator.maxTouchPoints > 1 && Math.min(window.innerWidth, window.innerHeight) < 900);
+
+const MASTER_SIZE = IS_MOBILE ? 2000 : 3480;
+const BUMP_SIZE = IS_MOBILE ? 512 : 1024;
+const OUTER_SIZE = IS_MOBILE ? 512 : 1024;
 const OUTER_SPAN = 40.0;
 const OUTER_HALF = OUTER_SPAN * 0.5;
 const WET_GRID_SIZE = 360;
@@ -32,7 +36,7 @@ const CONTACT_HALF_SPAN = 1.45; // 2.9m x 2.9m orthographic capture window under
 const CONTACT_SLICE_HEIGHT = 0.24; // 24cm floor-contact depth slice for genuine 3D body imprints
 
 const DROP_INTERVAL = 1.0; // 1 ragdoll per second
-const MAX_ACTIVE_RAGDOLLS = 18;
+const MAX_ACTIVE_RAGDOLLS = IS_MOBILE ? 6 : 18;
 const MAX_LIFETIME_SEC = 28.0;
 
 // Classic 8-colour artist palette (unified across Pendulum Lab, Drop Studio & Spin Studio!)
@@ -214,16 +218,23 @@ class BodyContactScanner {
     this._clearColor = new THREE.Color(0x000000);
     this._prevClearColor = new THREE.Color();
 
-    // WebGL2 Async Pixel Buffer Object (PBO) for zero-stall GPU->CPU depth readback!
+    // WebGL2 Async Pixel Buffer Object (desktop only; mobile uses fast 160x160 readPixels)
     this.isWebGL2 = !!(renderer.capabilities && renderer.capabilities.isWebGL2);
+    this.usePbo = !IS_MOBILE && this.isWebGL2;
     this.pbo = null;
     this.pendingJob = null;
-    if (this.isWebGL2) {
-      const gl = renderer.getContext();
-      this.pbo = gl.createBuffer();
-      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.pbo);
-      gl.bufferData(gl.PIXEL_PACK_BUFFER, this.pixelBuf.byteLength, gl.STREAM_READ);
-      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    if (this.usePbo) {
+      try {
+        const gl = renderer.getContext();
+        this.pbo = gl.createBuffer();
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.pbo);
+        gl.bufferData(gl.PIXEL_PACK_BUFFER, this.pixelBuf.byteLength, gl.STREAM_READ);
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+      } catch (err) {
+        console.warn('[drop] PBO setup failed, falling back to readRenderTargetPixels:', err);
+        this.usePbo = false;
+        this.pbo = null;
+      }
     }
   }
 
@@ -242,27 +253,39 @@ class BodyContactScanner {
    * as soon as the GPU fence signals (typically next frame) with ZERO CPU-GPU pipeline stall!
    */
   pollCompletedScan() {
-    if (!this.pendingJob || !this.isWebGL2) return null;
+    if (!this.pendingJob || !this.usePbo) return null;
     const gl = this.renderer.getContext();
     const job = this.pendingJob;
-    const status = gl.clientWaitSync(job.sync, 0, 0);
-    if (status === gl.TIMEOUT_EXPIRED) {
+    if (!job.sync) {
+      this.pendingJob = null;
       return null;
     }
-    gl.deleteSync(job.sync);
-    this.pendingJob = null;
-    if (status === gl.WAIT_FAILED || job.meta.cancelled) {
+    try {
+      const status = gl.clientWaitSync(job.sync, 0, 0);
+      if (status === gl.TIMEOUT_EXPIRED) {
+        return null;
+      }
+      gl.deleteSync(job.sync);
+      this.pendingJob = null;
+      if (status === gl.WAIT_FAILED || job.meta.cancelled) {
+        return null;
+      }
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.pbo);
+      gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, this.pixelBuf);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+      return { pixels: this.pixelBuf, meta: job.meta };
+    } catch (err) {
+      console.warn('[drop] PBO poll fallback:', err);
+      this.pendingJob = null;
+      this.usePbo = false;
+      try { gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); } catch (_) {}
       return null;
     }
-    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.pbo);
-    gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, this.pixelBuf);
-    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-    return { pixels: this.pixelBuf, meta: job.meta };
   }
 
   /**
    * Captures a `CONTACT_RT_SIZE x CONTACT_RT_SIZE` depth contact map centered at `(cx, cz)`
-   * for a single ragdoll's skinned mesh. On WebGL2, queues an async PBO readback and returns `null`
+   * for a single ragdoll's skinned mesh. On desktop WebGL2, queues an async PBO readback and returns `null`
    * (result delivered via `pollCompletedScan()` on the next frame with zero main-thread stall).
    */
   beginScanRagdoll(ragdollModel, cx, cz, meta) {
@@ -296,44 +319,62 @@ class BodyContactScanner {
     scene.fog = null;
     renderer.shadowMap.autoUpdate = false;
 
-    renderer.setRenderTarget(this.rt);
-    renderer.autoClear = true;
-    renderer.setClearColor(this._clearColor, 0);
-    renderer.clear(true, true, false);
-    renderer.render(scene, this.camera);
-
     let immediateResult = null;
-    if (this.isWebGL2 && this.pbo) {
-      const gl = renderer.getContext();
-      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.pbo);
-      gl.readPixels(0, 0, CONTACT_RT_SIZE, CONTACT_RT_SIZE, gl.RGBA, gl.UNSIGNED_BYTE, 0);
-      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-      const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-      gl.flush();
-      this.pendingJob = { sync, meta };
-    } else {
-      renderer.readRenderTargetPixels(
-        this.rt,
-        0,
-        0,
-        CONTACT_RT_SIZE,
-        CONTACT_RT_SIZE,
-        this.pixelBuf
-      );
-      immediateResult = { pixels: this.pixelBuf, meta };
-    }
+    try {
+      renderer.setRenderTarget(this.rt);
+      renderer.autoClear = true;
+      renderer.setClearColor(this._clearColor, 0);
+      renderer.clear(true, true, false);
+      renderer.render(scene, this.camera);
 
-    // Restore renderer & scene state cleanly
-    renderer.setRenderTarget(prevTarget);
-    renderer.setClearColor(this._prevClearColor, prevClearAlpha);
-    renderer.autoClear = prevAutoClear;
-    renderer.shadowMap.autoUpdate = prevShadowAuto;
-    scene.overrideMaterial = prevOverride;
-    scene.background = prevBg;
-    scene.fog = prevFog;
+      if (this.usePbo && this.pbo) {
+        const gl = renderer.getContext();
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.pbo);
+        gl.readPixels(0, 0, CONTACT_RT_SIZE, CONTACT_RT_SIZE, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+        const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+        gl.flush();
+        if (sync) {
+          this.pendingJob = { sync, meta };
+        } else {
+          renderer.readRenderTargetPixels(
+            this.rt,
+            0,
+            0,
+            CONTACT_RT_SIZE,
+            CONTACT_RT_SIZE,
+            this.pixelBuf
+          );
+          immediateResult = { pixels: this.pixelBuf, meta };
+        }
+      } else {
+        renderer.readRenderTargetPixels(
+          this.rt,
+          0,
+          0,
+          CONTACT_RT_SIZE,
+          CONTACT_RT_SIZE,
+          this.pixelBuf
+        );
+        immediateResult = { pixels: this.pixelBuf, meta };
+      }
+    } catch (err) {
+      console.warn('[drop] contact scan fallback:', err);
+      this.usePbo = false;
+      this.pendingJob = null;
+    } finally {
+      // Restore renderer & scene state cleanly
+      renderer.setRenderTarget(prevTarget);
+      renderer.setClearColor(this._prevClearColor, prevClearAlpha);
+      renderer.autoClear = prevAutoClear;
+      renderer.shadowMap.autoUpdate = prevShadowAuto;
+      scene.overrideMaterial = prevOverride;
+      scene.background = prevBg;
+      scene.fog = prevFog;
 
-    for (let i = 0; i < scene.children.length; i++) {
-      scene.children[i].visible = savedVis[i];
+      for (let i = 0; i < scene.children.length; i++) {
+        scene.children[i].visible = savedVis[i];
+      }
     }
 
     return immediateResult;
@@ -389,11 +430,11 @@ class FloorPaintingCanvas {
       const outerMat = new THREE.MeshPhysicalMaterial({
         map: this.outerTex,
         transparent: true,
-        roughness: 0.34,
+        roughness: 1.0,
         metalness: 0.0,
-        clearcoat: 0.36,
-        clearcoatRoughness: 0.30,
-        envMapIntensity: 0.55,
+        clearcoat: 0.0,
+        specularIntensity: 0.0,
+        envMapIntensity: 0.0,
         depthWrite: false,
       });
       this.outerMesh = new THREE.Mesh(new THREE.PlaneGeometry(OUTER_SPAN, OUTER_SPAN), outerMat);
@@ -2085,30 +2126,33 @@ function disposeRagdoll(ragdoll, world, scene) {
  * Uses per-mesh material instances so SoftBodyFleshPhysics binds identically to the Pendulum Playground.
  */
 function coatModelInPaint(model, hexColor) {
-  const paintColor = new THREE.Color(hexColor);
-  const materials = [];
+  const sharedMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(hexColor),
+    roughness: 0.24,
+    metalness: 0.04,
+    transparent: true,
+    opacity: 0.0,
+    depthWrite: true,
+  });
+  const materials = [sharedMat];
   const meshes = [];
 
   model.traverse((obj) => {
     if (!obj.isMesh || !obj.material) return;
+    const matNames = (Array.isArray(obj.material) ? obj.material : [obj.material])
+      .map((m) => (m && m.name) || '')
+      .join(' ');
+    if (/EyeMoisture|Cornea|TearLine|EyeOcclusion|Eyelash/i.test(`${matNames} ${obj.name || ''}`)) {
+      obj.visible = false;
+      return;
+    }
     meshes.push(obj);
     obj.castShadow = false;
-    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-    const coated = mats.map((m) => {
-      const mat = new THREE.MeshStandardMaterial({
-        color: paintColor.clone(),
-        normalMap: m.normalMap || null,
-        normalScale: m.normalScale ? m.normalScale.clone() : new THREE.Vector2(1, 1),
-        roughness: 0.24,
-        metalness: 0.04,
-        transparent: true,
-        opacity: 0.0,
-        depthWrite: true,
-      });
-      materials.push(mat);
-      return mat;
-    });
-    obj.material = Array.isArray(obj.material) ? coated : coated[0];
+    if (Array.isArray(obj.material)) {
+      obj.material = obj.material.map(() => sharedMat);
+    } else {
+      obj.material = sharedMat;
+    }
   });
   return { materials, meshes };
 }
@@ -2118,8 +2162,12 @@ async function init() {
   await RAPIER.init();
 
   const container = document.getElementById('app');
-  const dpr = Math.min(window.devicePixelRatio, 1.5);
-  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  const dpr = Math.min(window.devicePixelRatio, IS_MOBILE ? 1.0 : 1.5);
+  const renderer = new THREE.WebGLRenderer({ antialias: !IS_MOBILE, powerPreference: 'high-performance' });
+  renderer.domElement.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    console.warn('[drop] WebGL context lost');
+  });
   renderer.setPixelRatio(dpr);
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.shadowMap.enabled = true;
@@ -2453,6 +2501,7 @@ async function init() {
         standYaw: dropYaw,
         autoStandUp: true,
         autoWalkBack: true,
+        enableSoftBody: false,
         onStandUpComplete: () => {
           if (!activeAgents.includes(agent)) return;
           agent.walkingAway = true;
@@ -3404,7 +3453,11 @@ async function init() {
       dropAccumulator += dt;
       if (dropAccumulator >= DROP_INTERVAL) {
         dropAccumulator -= DROP_INTERVAL;
-        spawnRagdoll();
+        try {
+          spawnRagdoll();
+        } catch (err) {
+          console.error('[drop] spawnRagdoll error:', err);
+        }
       }
     }
 

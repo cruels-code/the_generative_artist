@@ -7,7 +7,11 @@ const IPFS_GATEWAYS = [
   'https://ipfs.io/ipfs/',
   'https://dweb.link/ipfs/',
 ];
-const ART_TEX_SIZE = 512; // Compact 512x512 cover texture (~1.3 MB GPU VRAM per unique artwork)
+const IS_MOBILE =
+  typeof navigator !== 'undefined' &&
+  (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+    (navigator.maxTouchPoints > 1 && Math.min(window.innerWidth, window.innerHeight) < 900));
+const ART_TEX_SIZE = IS_MOBILE ? 256 : 512; // Compact cover texture (~0.3 MB mobile / ~1.3 MB desktop VRAM per unique artwork)
 
 function ipfsToUrls(uri) {
   if (!uri || typeof uri !== 'string') return [];
