@@ -233,10 +233,12 @@ export function buildWarehouseGallery(warehouseRoot, { warehouseScale, applyOccl
   frameInst.receiveShadow = true;
 
   const artGeo = new THREE.PlaneGeometry(artSize, artSize);
-  const blankCanvasMat = new THREE.MeshStandardMaterial({
+  const blankCanvasMat = new THREE.MeshPhysicalMaterial({
     color: 0xebe6dc,
-    roughness: 0.90,
+    roughness: 1.0,
     metalness: 0.0,
+    specularIntensity: 0.0,
+    envMapIntensity: 0.0,
   });
   if (applyOcclusionShader) applyOcclusionShader(blankCanvasMat);
   const artMeshes = [];
@@ -314,14 +316,16 @@ export function buildWarehouseGallery(warehouseRoot, { warehouseScale, applyOccl
               if (!bmp) return;
 
               const tex = createCompactCoverTexture(bmp);
-              mat = new THREE.MeshStandardMaterial({
+              mat = new THREE.MeshPhysicalMaterial({
                 color: 0xffffff,
                 map: tex,
                 emissiveMap: tex,
                 emissive: new THREE.Color(0xffffff),
                 emissiveIntensity: 0.16,
-                roughness: 0.62,
+                roughness: 1.0,
                 metalness: 0.0,
+                specularIntensity: 0.0,
+                envMapIntensity: 0.0,
               });
               if (applyOcclusionShader) applyOcclusionShader(mat);
               loadedTokenMaterials.set(uri, mat);

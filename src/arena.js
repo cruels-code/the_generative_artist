@@ -362,11 +362,13 @@ export function buildPlaygroundArena(RAPIER, world, scene, options = {}) {
   shadowEdgeMesh.position.y = 0.002;
   group.add(shadowEdgeMesh);
 
-  // Clean texture-free matte square paper sheet (tintable via Studio Colour Setup)
-  const paperMat = new THREE.MeshStandardMaterial({
+  // Clean texture-free matte square paper sheet (tintable via Studio Colour Setup, zero specular glare)
+  const paperMat = new THREE.MeshPhysicalMaterial({
     color: new THREE.Color('#faf6ee'),
-    roughness: 0.92,
+    roughness: 1.0,
     metalness: 0.0,
+    specularIntensity: 0.0,
+    envMapIntensity: 0.0,
     polygonOffset: true,
     polygonOffsetFactor: -1,
   });

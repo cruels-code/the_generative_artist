@@ -722,17 +722,17 @@ export class PaintSystem {
     this.bumpTex.minFilter = THREE.LinearFilter;
     this.bumpTex.magFilter = THREE.LinearFilter;
 
-    // Clean pre-depth satin wet paint material
+    // Clean pre-depth matte paint material (zero overhead specular reflection)
     const paintMat = new THREE.MeshPhysicalMaterial({
       map: this.colorTex,
       bumpMap: this.bumpTex,
       bumpScale: 0.042,
       transparent: true,
-      roughness: 0.34,
+      roughness: 1.0,
       metalness: 0.0,
-      clearcoat: 0.36,
-      clearcoatRoughness: 0.30,
-      envMapIntensity: 0.55,
+      clearcoat: 0.0,
+      specularIntensity: 0.0,
+      envMapIntensity: 0.0,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -2,
@@ -761,11 +761,11 @@ export class PaintSystem {
     const outerMat = new THREE.MeshPhysicalMaterial({
       map: this.outerTex,
       transparent: true,
-      roughness: 0.34,
+      roughness: 1.0,
       metalness: 0.0,
-      clearcoat: 0.36,
-      clearcoatRoughness: 0.30,
-      envMapIntensity: 0.55,
+      clearcoat: 0.0,
+      specularIntensity: 0.0,
+      envMapIntensity: 0.0,
       depthWrite: false,
     });
     this.outerMesh = new THREE.Mesh(new THREE.PlaneGeometry(OUTER_SPAN, OUTER_SPAN), outerMat);
