@@ -3505,7 +3505,7 @@ async function init() {
   } else {
     setProgress(100, 'Ready!');
     if (loaderEl) loaderEl.classList.add('fade-out');
-    openColorModal(0, 'Start Drop Painting', { allowModeSelect: true });
+    sessionStarted = true;
   }
 
   // Main animation loop

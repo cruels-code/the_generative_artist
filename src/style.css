@@ -1654,17 +1654,11 @@ kbd {
 }
 
 /* =========================================================================
-   VERY BASIC MINIMAL MENUS OVERRIDE (ALL STUDIOS)
+   VERY BASIC MINIMAL MENUS OVERRIDE (ONLY AI DIRECTOR MENU VISIBLE)
    ========================================================================= */
-#controls {
-  width: 210px !important;
-  padding: 8px 10px !important;
-  border-radius: 4px !important;
-  background: #ffffff !important;
-  border: 1px solid #d4d4d8 !important;
-  box-shadow: none !important;
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
+#controls,
+#telemetry {
+  display: none !important;
 }
 
 #controls-body {

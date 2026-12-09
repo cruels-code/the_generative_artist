@@ -483,8 +483,8 @@ function injectDirectorStyles() {
   style.textContent = `
     #ai-director-panel {
       position: fixed;
+      top: 16px;
       right: 16px;
-      bottom: 16px;
       width: 210px;
       max-width: calc(100vw - 32px);
       z-index: 55;

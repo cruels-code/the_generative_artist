@@ -111,8 +111,8 @@ async function init() {
     azimuthDeg: Math.floor(Math.random() * 360) + 1,
     poweredMode: false,
     onWinchReady: () => {
-      // Once winched up to the new random 1..360° angle, briefly pause then drop & swing until it hits him again!
-      if (!pendulum.poweredMode) {
+      // Once winched up to the new angle, only auto-release when the AI Director isn't running a fetch-paint move
+      if (!pendulum.poweredMode && !directorMoveTracker) {
         autoReleaseTimer = 0.45;
       }
     },
@@ -508,12 +508,24 @@ async function init() {
     camera.position.copy(DEFAULT_CAM_POS);
     controls.target.copy(DEFAULT_CAM_TARGET);
     controls.update();
-    pendulum.release();
-    startFetchPaintMission();
+    let directorWillResume = false;
+    try {
+      const savedDir = JSON.parse(sessionStorage.getItem('tga_ai_director_v1') || 'null');
+      directorWillResume = !!(savedDir && savedDir.enabled && !savedDir.paused && !savedDir.completed);
+    } catch {}
+    if (!directorWillResume) {
+      pendulum.release();
+      startFetchPaintMission();
+    }
   } else {
     setProgress(100, 'Ready');
     if (loaderEl) loaderEl.classList.add('fade-out');
-    colorModal.open('Start Pendulum Painting', { allowModeSelect: true });
+    sessionStarted = true;
+    introCamMode = 'done';
+    renderer.domElement.style.filter = '';
+    camera.position.copy(DEFAULT_CAM_POS);
+    controls.target.copy(DEFAULT_CAM_TARGET);
+    controls.update();
   }
 
   // =========================================================================
@@ -890,9 +902,8 @@ async function init() {
       });
       pendulum.cock(releaseAngleDeg, move.azimuth);
       standYaw = pendulum.getFacingYawForMan ? pendulum.getFacingYawForMan() : standYaw;
-      const pot = paintSystem.pickTablePotByIndex(move.colorIdx);
-      paintSystem.grabPot(pot);
-      ragdoll.standUp(STAND_POS, standYaw);
+      autoReleaseTimer = -1;
+      directorNextPotIdx = move.colorIdx;
       directorMoveTracker = {
         startTime: performance.now(),
         impacted: false,
@@ -900,7 +911,12 @@ async function init() {
         peakSpeed: 0,
         onComplete,
       };
-      autoReleaseTimer = 0.45;
+      // Let the man actually run to the table to fetch the paint tin and carry it back to the center!
+      if (ragdoll.state === 'standing' || ragdoll.state === 'walking-back') {
+        startFetchPaintMission();
+      }
+      // If he is currently knocked down / recovering, onStandUpComplete will call startFetchPaintMission()
+      // automatically using directorNextPotIdx, and onArrived at STAND_POS will trigger autoReleaseTimer!
     },
     transferToMode: async (targetMode) => {
       const targetUrl = targetMode === 'spin' ? './spin.html?transfer=1' : './drop.html?transfer=1';
@@ -1282,7 +1298,7 @@ async function init() {
     if (directorMoveTracker) {
       const elapsed = (now - directorMoveTracker.startTime) * 0.001;
       const sinceHit = directorMoveTracker.impacted ? (now - directorMoveTracker.impactTime) * 0.001 : 0;
-      if ((directorMoveTracker.impacted && sinceHit >= 2.8) || elapsed >= 9.5) {
+      if ((directorMoveTracker.impacted && sinceHit >= 2.8) || elapsed >= 24.0) {
         ragdoll.getCenterOfMass(com, interpAlpha);
         const launchDist = Math.hypot(com.x, com.z);
         const done = directorMoveTracker.onComplete;

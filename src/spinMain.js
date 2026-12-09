@@ -4255,7 +4255,8 @@ async function init() {
   } else {
     setProgress(100, 'Ready!');
     if (loaderEl) loaderEl.classList.add('fade-out');
-    openColorModal(0, 'Set Up Spin Studio', { allowModeSelect: true });
+    sessionStarted = true;
+    if (statPhaseEl) statPhaseEl.textContent = 'READY';
   }
 
   // =========================================================================
