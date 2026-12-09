@@ -485,18 +485,15 @@ function injectDirectorStyles() {
       position: fixed;
       right: 16px;
       bottom: 16px;
-      width: 266px;
+      width: 210px;
       max-width: calc(100vw - 32px);
       z-index: 55;
-      background: rgba(18, 20, 26, 0.88);
-      backdrop-filter: blur(10px);
-      -webkit-backdrop-filter: blur(10px);
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      border-radius: 10px;
-      color: #f3f4f6;
+      background: #ffffff;
+      border: 1px solid #d4d4d8;
+      border-radius: 4px;
+      color: #18181b;
       font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
-      font-size: 12px;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.34);
+      font-size: 11.5px;
       overflow: hidden;
     }
     #ai-director-panel.collapsed {
@@ -509,99 +506,104 @@ function injectDirectorStyles() {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
-      padding: 8px 10px;
-      background: rgba(255, 255, 255, 0.04);
-      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      gap: 6px;
+      padding: 7px 10px;
+      border-bottom: 1px solid #e4e4e7;
       cursor: pointer;
       user-select: none;
+    }
+    #ai-director-panel.collapsed .aid-header {
+      border-bottom: none;
     }
     .aid-title-wrap {
       display: flex;
       align-items: center;
-      gap: 7px;
+      gap: 6px;
       font-weight: 700;
       letter-spacing: 0.06em;
-      font-size: 11px;
+      font-size: 10.5px;
+      color: #18181b;
     }
     .aid-badge {
-      font-size: 9.5px;
+      font-size: 9px;
       font-weight: 600;
-      padding: 2px 6px;
-      border-radius: 999px;
-      background: rgba(99, 102, 241, 0.24);
-      color: #c7d2fe;
-      letter-spacing: 0.02em;
+      padding: 1px 5px;
+      border-radius: 3px;
+      background: #f4f4f5;
+      border: 1px solid #d4d4d8;
+      color: #52525b;
     }
     .aid-badge.ready {
-      background: rgba(34, 197, 94, 0.22);
-      color: #86efac;
+      background: #f0fdf4;
+      border-color: #bbf7d0;
+      color: #15803d;
     }
     .aid-badge.running {
-      background: rgba(245, 158, 11, 0.24);
-      color: #fde68a;
+      background: #fefce8;
+      border-color: #fde047;
+      color: #854d0e;
     }
     .aid-toggle-btn {
-      background: transparent;
-      border: none;
-      color: #d1d5db;
-      font-size: 14px;
+      width: 22px;
+      height: 22px;
+      border-radius: 3px;
+      border: 1px solid #d4d4d8;
+      background: #f4f4f5;
+      color: #18181b;
+      font-size: 13px;
       cursor: pointer;
       line-height: 1;
-      padding: 0 2px;
+      padding: 0;
     }
+    .aid-toggle-btn:hover { background: #e4e4e7; }
     .aid-body {
-      padding: 9px 10px 10px;
+      padding: 8px 10px 9px;
       display: flex;
       flex-direction: column;
-      gap: 7px;
+      gap: 6px;
     }
     .aid-row {
       display: flex;
-      gap: 6px;
+      gap: 5px;
       align-items: center;
     }
     .aid-select {
       flex: 1;
       min-width: 0;
-      background: rgba(255, 255, 255, 0.08);
-      color: #f9fafb;
-      border: 1px solid rgba(255, 255, 255, 0.15);
-      border-radius: 6px;
-      padding: 5px 7px;
-      font-size: 11.5px;
+      background: #f4f4f5;
+      color: #18181b;
+      border: 1px solid #d4d4d8;
+      border-radius: 3px;
+      padding: 4px 6px;
+      font-size: 11px;
       outline: none;
-    }
-    .aid-select option {
-      background: #181a20;
-      color: #f9fafb;
     }
     .aid-btn {
       flex: 1;
-      background: rgba(255, 255, 255, 0.1);
-      color: #f9fafb;
-      border: 1px solid rgba(255, 255, 255, 0.16);
-      border-radius: 6px;
-      padding: 6px 8px;
-      font-size: 11.5px;
+      background: #f4f4f5;
+      color: #18181b;
+      border: 1px solid #d4d4d8;
+      border-radius: 3px;
+      padding: 5px 7px;
+      font-size: 11px;
       font-weight: 600;
       cursor: pointer;
     }
-    .aid-btn:hover { background: rgba(255, 255, 255, 0.18); }
+    .aid-btn:hover { background: #e4e4e7; }
     .aid-btn.primary {
-      background: #6366f1;
-      border-color: #818cf8;
+      background: #18181b;
+      border-color: #18181b;
       color: #ffffff;
     }
-    .aid-btn.primary:hover { background: #4f46e5; }
+    .aid-btn.primary:hover { background: #27272a; }
     .aid-btn.icon-only {
       flex: 0 0 auto;
-      padding: 5px 8px;
+      padding: 4px 7px;
     }
     .aid-status-line {
-      font-size: 10.5px;
-      line-height: 1.35;
-      color: #9ca3af;
+      font-size: 10px;
+      line-height: 1.3;
+      color: #71717a;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;

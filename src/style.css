@@ -1652,3 +1652,58 @@ kbd {
 #mint-modal .mint-status a {
   color: #18181b;
 }
+
+/* =========================================================================
+   VERY BASIC MINIMAL MENUS OVERRIDE (ALL STUDIOS)
+   ========================================================================= */
+#controls {
+  width: 210px !important;
+  padding: 8px 10px !important;
+  border-radius: 4px !important;
+  background: #ffffff !important;
+  border: 1px solid #d4d4d8 !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+#controls-body {
+  margin-top: 8px !important;
+  gap: 6px !important;
+}
+
+#controls .controls-header {
+  font-size: 10.5px !important;
+  letter-spacing: 0.06em !important;
+}
+
+#controls .btn {
+  padding: 5px 7px !important;
+  font-size: 11px !important;
+  border-radius: 3px !important;
+}
+
+#controls .toggle-list,
+#controls .hint-bar,
+#controls .drop-palette-row,
+#controls kbd,
+#controls .spin-rpm-box:has(#sl-viscosity),
+#controls .spin-rpm-box:has(#spin-speed-group) {
+  display: none !important;
+}
+
+#color-setup-modal .cp-card {
+  max-width: 520px !important;
+  padding: 14px !important;
+  box-shadow: none !important;
+}
+
+#color-setup-modal .cp-subtitle,
+#color-setup-modal .cp-mode-desc,
+#color-setup-modal .cp-rgb-row {
+  display: none !important;
+}
+
+#color-setup-modal .cp-mode-btn {
+  padding: 6px 8px !important;
+}
