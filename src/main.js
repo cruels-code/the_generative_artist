@@ -147,7 +147,7 @@ async function init() {
   const IMPACT_SLOMO_RAMPOUT = 0.85;  // Smooth ramp-out window back to normal speed
   let cameraShake = 0;
   let impactSloMoTimer = 0;
-  let autoImpactSloMo = false;
+  let autoImpactSloMo = true;
   let baseTimeScale = 1.0;
   let currentTimeScale = 1.0;
   let followCamera = false; // Full free user camera control by default
@@ -874,9 +874,13 @@ async function init() {
   const aiDirector = initAiDirector({
     mode: 'pendulum',
     applyPalette: (tins, paperHex) => {
-      colorModal.setColors({ tins, paper: paperHex });
+      colorModal.setColors({ tins, paper: paperHex || arena.getPaperColor() });
       paintSystem.setTinColors(tins);
-      arena.setPaperColor(paperHex);
+      if (paperHex) arena.setPaperColor(paperHex);
+    },
+    downloadPng: () => {
+      const btn = document.getElementById('btn-export-floor');
+      if (btn) btn.click();
     },
     getCanvas: () => paintSystem.colorCanvas,
     isStudioReady: () => sessionStarted && !colorModal.isOpen(),

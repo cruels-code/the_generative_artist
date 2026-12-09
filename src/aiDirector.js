@@ -8,6 +8,9 @@ import {
 
 const STORAGE_KEY = 'tga_ai_director_v1';
 const MAX_HISTORY = 5;
+const MIN_MOVES_PER_MODE = 5;
+const MAX_MOVES_PER_MODE = 8;
+const SLIDER_INF_VAL = 31; // 1..30 = minutes, 31 = Infinity
 
 const IS_MOBILE =
   typeof navigator !== 'undefined' &&
@@ -18,17 +21,37 @@ function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
 }
 
+function formatTime(sec) {
+  const s = Math.max(0, Math.floor(sec || 0));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${m}:${r < 10 ? '0' : ''}${r}`;
+}
+
+function pickRandomBrief(excludePalette = null) {
+  const pool = excludePalette
+    ? ALL_BRIEFS.filter((b) => b.palette !== excludePalette)
+    : ALL_BRIEFS;
+  const list = pool.length > 0 ? pool : ALL_BRIEFS;
+  return list[Math.floor(Math.random() * list.length)];
+}
+
 function defaultState() {
-  const firstBrief = getBriefsForPalette('Primary')[0] || ALL_BRIEFS[0];
+  const opening = pickRandomBrief();
   return {
     enabled: false,
     paused: false,
     completed: false,
     useLlm: !IS_MOBILE,
-    paletteName: 'Primary',
-    briefId: firstBrief.id,
+    durationMin: 0, // 0 = Infinity, 1..30 = minutes
+    elapsedSec: 0,
+    paletteName: opening.palette,
+    briefId: opening.id,
+    paletteMoveCount: 0,
     moveCount: 0,
-    targetMoves: firstBrief.policy.targetMoves,
+    modeMoveCount: 0,
+    visitedModes: [],
+    targetMoves: opening.policy.targetMoves,
     history: [], // Rolling last 5 moves with measured physics & canvas outcomes
     learned: {
       modeScores: { pendulum: 0.6, drop: 0.6, spin: 0.6 },
@@ -41,7 +64,7 @@ function defaultState() {
     },
     pendingMove: null,
     lastMove: null,
-    lastNote: 'Select a palette & brief, then press Start.',
+    lastNote: 'Set duration and press Start.',
   };
 }
 
@@ -159,52 +182,43 @@ export function analyzeCanvasTelemetry(sourceCanvas) {
   };
 }
 
-function chooseModeAdaptive(brief, state, telemetry) {
+function chooseModeAdaptive(brief, state, telemetry, currentMode) {
+  // Hard rule: complete at least 5 impressions in the current mode before switching!
+  const inMode = state.modeMoveCount || 0;
+  if (inMode < MIN_MOVES_PER_MODE) {
+    return currentMode;
+  }
+
+  // Once >= 5 impressions are complete, decide whether to transition to a new mode
+  // (balanced probability from 5..7, guaranteed transition at 8+ so composition evolves across modes)
+  const switchProb =
+    inMode >= MAX_MOVES_PER_MODE ? 1.0 : inMode === 7 ? 0.80 : inMode === 6 ? 0.55 : 0.35;
+  if (Math.random() > switchProb) {
+    return currentMode;
+  }
+
   const p = brief.policy;
-  const progress = state.moveCount / Math.max(1, state.targetMoves);
+  const otherModes = ['pendulum', 'drop', 'spin'].filter((m) => m !== currentMode);
+  const visited = Array.isArray(state.visitedModes) ? state.visitedModes : [];
 
-  // Follow explicit sequence arcs when the brief specifies a composition arc
-  if (p.sequenceHint === 'drops-then-pendulum') {
-    return progress < 0.45 ? 'drop' : 'pendulum';
-  }
-  if (p.sequenceHint === 'drops-then-spin') {
-    return progress < 0.42 ? 'drop' : 'spin';
-  }
-  if (p.sequenceHint === 'spin-high-to-low') {
-    return 'spin';
-  }
-  if (p.sequenceHint === 'calm-then-finale') {
-    return progress >= 0.72 ? 'pendulum' : 'drop';
-  }
-  if (p.sequenceHint === 'alternate-drop-pendulum') {
-    return state.moveCount % 2 === 0 ? 'drop' : 'pendulum';
-  }
-  if (p.sequenceHint === 'alternate-drop-spin') {
-    return state.moveCount % 2 === 0 ? 'drop' : 'spin';
-  }
-
-  // Otherwise blend brief modeWeights with learned EMA effectiveness from 5-move history
-  const modes = ['pendulum', 'drop', 'spin'];
-  const scores = modes.map((m) => {
-    const base = p.modeWeights[m] ?? 0.33;
-    if (base <= 0.05) return 0; // Respect strict "no spinning" / "pendulum only" briefs
+  const scores = otherModes.map((m) => {
+    // Allow every mode a minimum floor once switching so the Director always shapes composition across modes
+    const base = Math.max(0.18, p.modeWeights[m] ?? 0.33);
     const learnedReward = state.learned.modeScores[m] ?? 0.6;
-    // Slight bonus for staying in current mode when weights are close to reduce unnecessary page reloads
-    const inertia = state.lastMove && state.lastMove.mode === m ? 1.08 : 1.0;
-    // Penalize repeating a mode that just failed twice in a row
+    const unvisitedBonus = visited.includes(m) ? 1.0 : 1.65;
     const recentFails = state.history.slice(-2).filter((h) => h.mode === m && !h.worked).length;
-    const failPenalty = recentFails >= 2 ? 0.45 : recentFails === 1 ? 0.78 : 1.0;
-    return base * (0.55 + learnedReward * 0.7) * inertia * failPenalty;
+    const failPenalty = recentFails >= 2 ? 0.55 : 1.0;
+    return base * (0.55 + learnedReward * 0.7) * unvisitedBonus * failPenalty;
   });
 
   const sum = scores.reduce((a, b) => a + b, 0);
-  if (sum <= 0) return 'pendulum';
+  if (sum <= 0) return otherModes[0];
   let r = Math.random() * sum;
-  for (let i = 0; i < modes.length; i++) {
+  for (let i = 0; i < otherModes.length; i++) {
     r -= scores[i];
-    if (r <= 0) return modes[i];
+    if (r <= 0) return otherModes[i];
   }
-  return modes[0];
+  return otherModes[0];
 }
 
 function chooseColorIdx(brief, state, paletteTins) {
@@ -253,10 +267,10 @@ function chooseDropZone(brief, state, telemetry) {
   return 'scatter';
 }
 
-function buildAdaptiveMove(brief, state, telemetry, paletteTins) {
+function buildAdaptiveMove(brief, state, telemetry, paletteTins, currentMode) {
   const p = brief.policy;
-  const progress = state.moveCount / Math.max(1, state.targetMoves);
-  const mode = chooseModeAdaptive(brief, state, telemetry);
+  const progress = (state.moveCount % Math.max(1, state.targetMoves)) / Math.max(1, state.targetMoves);
+  const mode = chooseModeAdaptive(brief, state, telemetry, currentMode);
   const colorIdx = chooseColorIdx(brief, state, paletteTins);
 
   // Force with online reinforcement offset
@@ -315,13 +329,16 @@ function buildAdaptiveMove(brief, state, telemetry, paletteTins) {
   };
 }
 
-function mergeLlmDecision(baseMove, llmRaw, brief, paletteTins) {
+function mergeLlmDecision(baseMove, llmRaw, brief, paletteTins, state, currentMode) {
   if (!llmRaw || typeof llmRaw !== 'object') return baseMove;
   const p = brief.policy;
   const validModes = ['pendulum', 'drop', 'spin'];
   let mode = validModes.includes(llmRaw.mode) ? llmRaw.mode : baseMove.mode;
-  // Enforce hard brief constraints (e.g. "no spinning")
-  if ((p.modeWeights[mode] ?? 0) <= 0.05) {
+  // Enforce >= 5 impressions in current mode before switching, and guaranteed switch at >= 8
+  const inMode = state.modeMoveCount || 0;
+  if (inMode < MIN_MOVES_PER_MODE) {
+    mode = currentMode;
+  } else if (inMode >= MAX_MOVES_PER_MODE && mode === currentMode) {
     mode = baseMove.mode;
   }
 
@@ -600,6 +617,36 @@ function injectDirectorStyles() {
       flex: 0 0 auto;
       padding: 4px 7px;
     }
+    .aid-slider-box {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .aid-slider-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 10px;
+      font-weight: 600;
+      color: #52525b;
+    }
+    .aid-slider-head strong {
+      color: #18181b;
+      font-variant-numeric: tabular-nums;
+    }
+    .aid-slider {
+      width: 100%;
+      accent-color: #18181b;
+      cursor: pointer;
+    }
+    .aid-meta-line {
+      font-size: 10.5px;
+      font-weight: 600;
+      color: #18181b;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
     .aid-status-line {
       font-size: 10px;
       line-height: 1.3;
@@ -679,12 +726,13 @@ export function initAiDirector(adapter) {
     });
   }
 
-  // Build compact right-side Director HUD
+  // Build ultra-basic right-side Director HUD (Duration 1 min..∞ + Start/Pause/Reset/Save)
   let panel = document.getElementById('ai-director-panel');
   if (panel) panel.remove();
   panel = document.createElement('div');
   panel.id = 'ai-director-panel';
   if (IS_MOBILE && !state.enabled) panel.classList.add('collapsed');
+  const initSliderVal = state.durationMin > 0 ? clamp(state.durationMin, 1, 30) : SLIDER_INF_VAL;
   panel.innerHTML = `
     <div class="aid-header" id="aid-header">
       <div class="aid-title-wrap">
@@ -694,17 +742,19 @@ export function initAiDirector(adapter) {
       <button type="button" class="aid-toggle-btn" id="aid-collapse-btn" title="Toggle Director panel">${IS_MOBILE && !state.enabled ? '+' : '−'}</button>
     </div>
     <div class="aid-body">
-      <div class="aid-row">
-        <select class="aid-select" id="aid-palette-select" title="Colour Palette"></select>
-        <button type="button" class="aid-btn icon-only" id="aid-random-btn" title="Random Palette & Brief">🎲</button>
-      </div>
-      <div class="aid-row">
-        <select class="aid-select" id="aid-brief-select" title="Director Brief"></select>
+      <div class="aid-slider-box">
+        <div class="aid-slider-head">
+          <span>DURATION</span>
+          <strong id="aid-dur-val">${state.durationMin > 0 ? `${state.durationMin} min` : '∞'}</strong>
+        </div>
+        <input id="aid-dur-slider" class="aid-slider" type="range" min="1" max="${SLIDER_INF_VAL}" step="1" value="${initSliderVal}" />
       </div>
       <div class="aid-row">
         <button type="button" class="aid-btn primary" id="aid-start-btn">Start</button>
         <button type="button" class="aid-btn" id="aid-stop-btn">Reset</button>
       </div>
+      <button type="button" class="aid-btn" id="aid-save-btn">Download PNG</button>
+      <div class="aid-meta-line" id="aid-meta-line"></div>
       <div class="aid-status-line" id="aid-status-line">Ready</div>
     </div>
   `;
@@ -713,42 +763,45 @@ export function initAiDirector(adapter) {
   const headerEl = panel.querySelector('#aid-header');
   const collapseBtn = panel.querySelector('#aid-collapse-btn');
   const badgeEl = panel.querySelector('#aid-badge');
-  const paletteSel = panel.querySelector('#aid-palette-select');
-  const briefSel = panel.querySelector('#aid-brief-select');
-  const randomBtn = panel.querySelector('#aid-random-btn');
+  const durSlider = panel.querySelector('#aid-dur-slider');
+  const durValEl = panel.querySelector('#aid-dur-val');
   const startBtn = panel.querySelector('#aid-start-btn');
   const stopBtn = panel.querySelector('#aid-stop-btn');
+  const saveBtn = panel.querySelector('#aid-save-btn');
+  const metaLineEl = panel.querySelector('#aid-meta-line');
   const statusLineEl = panel.querySelector('#aid-status-line');
 
-  // Populate palette dropdown
-  for (const preset of COLOR_PRESETS) {
-    const opt = document.createElement('option');
-    opt.value = preset.name;
-    opt.textContent = preset.name;
-    paletteSel.appendChild(opt);
+  function isTimeUp() {
+    return state.durationMin > 0 && (state.elapsedSec || 0) >= state.durationMin * 60;
   }
 
-  function populateBriefs(paletteName, selectedId) {
-    const briefs = getBriefsForPalette(paletteName);
-    briefSel.innerHTML = '';
-    for (const b of briefs) {
-      const opt = document.createElement('option');
-      opt.value = b.id;
-      opt.textContent = `${b.index}. ${b.title}`;
-      briefSel.appendChild(opt);
-    }
-    const found = briefs.find((b) => b.id === selectedId) || briefs[0];
-    if (found) {
-      state.briefId = found.id;
-      state.targetMoves = found.policy.targetMoves;
-      briefSel.value = found.id;
-    }
+  function maybeShiftPalette(isModeSwitch) {
+    const palMoves = state.paletteMoveCount || 0;
+    if (palMoves < 5) return;
+    const shiftProb = isModeSwitch ? 0.42 : palMoves >= 8 ? 0.35 : 0.16;
+    if (Math.random() > shiftProb) return;
+
+    const nextBrief = pickRandomBrief(state.paletteName);
+    const nextPreset = getPalettePreset(nextBrief.palette);
+    state.paletteName = nextBrief.palette;
+    state.briefId = nextBrief.id;
+    state.paletteMoveCount = 0;
+    state.learned.recentColors = [];
+    // Keep existing paper colour intact while evolving paint colours!
+    adapter.applyPalette?.(nextPreset.tins, null);
+    state.lastNote = `Shifted palette -> ${nextBrief.palette} (${nextBrief.title})`;
   }
 
   function renderHud() {
-    paletteSel.value = state.paletteName;
-    if (briefSel.value !== state.briefId) {
-      populateBriefs(state.paletteName, state.briefId);
+    const sliderVal = state.durationMin > 0 ? clamp(state.durationMin, 1, 30) : SLIDER_INF_VAL;
+    if (durSlider && Number(durSlider.value) !== sliderVal) durSlider.value = String(sliderVal);
+    if (durValEl) {
+      if (state.durationMin > 0) {
+        const rem = Math.max(0, state.durationMin * 60 - (state.elapsedSec || 0));
+        durValEl.textContent = state.enabled ? `${formatTime(rem)} / ${state.durationMin}m` : `${state.durationMin} min`;
+      } else {
+        durValEl.textContent = state.enabled ? `${formatTime(state.elapsedSec)} / ∞` : '∞';
+      }
     }
 
     if (state.completed) {
@@ -769,13 +822,30 @@ export function initAiDirector(adapter) {
       startBtn.textContent = 'Start';
     }
 
-    const mv = state.pendingMove || state.lastMove;
-    if (mv) {
-      statusLineEl.textContent = `Move ${mv.moveNum}/${state.targetMoves} · ${mv.mode.toUpperCase()} · ${state.lastNote || ''}`;
-    } else {
-      statusLineEl.textContent = state.lastNote || 'Ready';
-    }
+    const brief = getBriefById(state.briefId);
+    metaLineEl.textContent = `${state.paletteName} · ${brief.title}`;
+
+    const modeLabel = adapter.mode.toUpperCase();
+    statusLineEl.textContent = state.enabled
+      ? `#${state.moveCount} · ${modeLabel} (${state.modeMoveCount || 0}/5+) · ${state.lastNote || ''}`
+      : state.lastNote || 'Set duration and press Start.';
   }
+
+  // 1-second session clock persisted across studio transfers
+  const clockInterval = setInterval(() => {
+    if (destroyed) return;
+    if (state.enabled && !state.paused && !state.completed) {
+      state.elapsedSec = (state.elapsedSec || 0) + 1;
+      if (isTimeUp()) {
+        state.completed = true;
+        state.paused = true;
+        state.lastNote = `Complete (${state.moveCount} moves, ${formatTime(state.elapsedSec)}).`;
+        adapter.onDirectorActiveChange?.(false);
+      }
+      savePersistedState(state);
+      renderHud();
+    }
+  }, 1000);
 
   async function runNextMove() {
     if (destroyed || moveInFlight) return;
@@ -786,33 +856,35 @@ export function initAiDirector(adapter) {
       return;
     }
 
-    const brief = getBriefById(state.briefId);
-    const preset = getPalettePreset(state.paletteName);
-    const telBefore = analyzeCanvasTelemetry(adapter.getCanvas?.());
-
-    // Check completion criteria (when not manually stepping)
-    if (
-      !stepOnceRequested &&
-      state.moveCount >= 4 &&
-      (state.moveCount >= state.targetMoves || telBefore.coveragePct >= brief.policy.targetCoverage * 100)
-    ) {
+    if (isTimeUp()) {
       state.completed = true;
       state.paused = true;
-      state.lastNote = `Brief "${brief.title}" complete (${state.moveCount} moves, ${telBefore.coveragePct.toFixed(0)}% coverage).`;
+      state.lastNote = `Complete (${state.moveCount} moves, ${formatTime(state.elapsedSec)}).`;
       savePersistedState(state);
       adapter.onDirectorActiveChange?.(false);
       renderHud();
       return;
     }
 
+    if (!Array.isArray(state.visitedModes)) state.visitedModes = [];
+    if (!state.visitedModes.includes(adapter.mode)) {
+      state.visitedModes.push(adapter.mode);
+    }
+
+    // Art Director can shift palette at will once enough impressions are laid down
+    maybeShiftPalette(false);
+
+    const brief = getBriefById(state.briefId);
+    const preset = getPalettePreset(state.paletteName);
+    const telBefore = analyzeCanvasTelemetry(adapter.getCanvas?.());
+
     moveInFlight = true;
     let move = state.pendingMove;
 
     if (!move || move.mode !== adapter.mode) {
-      // Decide the next move!
-      const baseMove = buildAdaptiveMove(brief, state, telBefore, preset.tins);
+      const baseMove = buildAdaptiveMove(brief, state, telBefore, preset.tins, adapter.mode);
       if (state.useLlm && llmStatus === 'ready') {
-        state.lastNote = 'SmolLM2-135M thinking from 5-move physics history...';
+        state.lastNote = 'Thinking from 5-move physics memory...';
         renderHud();
         const llmDecision = await queryLlm({
           brief,
@@ -823,20 +895,18 @@ export function initAiDirector(adapter) {
           moveNum: state.moveCount + 1,
           targetMoves: state.targetMoves,
         });
-        move = mergeLlmDecision(baseMove, llmDecision, brief, preset.tins);
+        move = mergeLlmDecision(baseMove, llmDecision, brief, preset.tins, state, adapter.mode);
       } else {
         move = baseMove;
       }
     }
 
-    state.pendingMove = move;
-    state.lastNote = `${move.source === 'llm' ? '[LLM] ' : ''}${move.reason}`;
-    savePersistedState(state);
-    renderHud();
-
-    // If the chosen move requires another studio mode, transfer the canvas seamlessly!
+    // If the Director decided to change studio modes (after >= 5 impressions in current mode)
     if (move.mode !== adapter.mode) {
-      state.lastNote = `Transferring canvas to ${move.mode.toUpperCase()} for Move #${move.moveNum}...`;
+      maybeShiftPalette(true);
+      state.modeMoveCount = 0;
+      state.pendingMove = move;
+      state.lastNote = `Switching to ${move.mode.toUpperCase()}...`;
       savePersistedState(state);
       renderHud();
       try {
@@ -851,6 +921,11 @@ export function initAiDirector(adapter) {
       return;
     }
 
+    state.pendingMove = move;
+    state.lastNote = move.reason;
+    savePersistedState(state);
+    renderHud();
+
     // Execute the move in the current studio
     const isStep = stepOnceRequested;
     stepOnceRequested = false;
@@ -859,10 +934,18 @@ export function initAiDirector(adapter) {
       if (destroyed) return;
       const telAfter = analyzeCanvasTelemetry(adapter.getCanvas?.());
       evaluateAndLearn(state, brief, move, physicsOutcome || {}, telBefore, telAfter);
+      state.modeMoveCount = (state.modeMoveCount || 0) + 1;
+      state.paletteMoveCount = (state.paletteMoveCount || 0) + 1;
       state.pendingMove = null;
       moveInFlight = false;
       if (isStep) {
         state.paused = true;
+      }
+      if (isTimeUp()) {
+        state.completed = true;
+        state.paused = true;
+        state.lastNote = `Complete (${state.moveCount} moves, ${formatTime(state.elapsedSec)}).`;
+        adapter.onDirectorActiveChange?.(false);
       }
       savePersistedState(state);
       renderHud();
@@ -889,45 +972,12 @@ export function initAiDirector(adapter) {
     collapseBtn.textContent = collapsed ? '+' : '−';
   });
 
-  paletteSel.addEventListener('change', () => {
-    state.paletteName = paletteSel.value;
-    populateBriefs(state.paletteName, null);
-    const preset = getPalettePreset(state.paletteName);
-    adapter.applyPalette?.(preset.tins, preset.paper);
-    state.history = [];
-    state.moveCount = 0;
-    state.completed = false;
-    state.pendingMove = null;
-    state.lastMove = null;
-    state.lastNote = `Loaded palette "${preset.name}".`;
-    savePersistedState(state);
-    renderHud();
-  });
-
-  briefSel.addEventListener('change', () => {
-    const b = getBriefById(briefSel.value);
-    state.briefId = b.id;
-    state.targetMoves = b.policy.targetMoves;
-    state.completed = false;
-    state.pendingMove = null;
-    state.lastNote = `Brief set to "${b.title}".`;
-    savePersistedState(state);
-    renderHud();
-  });
-
-  randomBtn.addEventListener('click', () => {
-    const pick = ALL_BRIEFS[Math.floor(Math.random() * ALL_BRIEFS.length)];
-    state.paletteName = pick.palette;
-    state.briefId = pick.id;
-    state.targetMoves = pick.policy.targetMoves;
-    state.completed = false;
-    state.pendingMove = null;
-    state.history = [];
-    state.moveCount = 0;
-    const preset = getPalettePreset(pick.palette);
-    adapter.applyPalette?.(preset.tins, preset.paper);
-    populateBriefs(state.paletteName, state.briefId);
-    state.lastNote = `Random brief: "${pick.title}" (${pick.palette}).`;
+  durSlider.addEventListener('input', () => {
+    const v = parseInt(durSlider.value, 10);
+    state.durationMin = v >= SLIDER_INF_VAL ? 0 : clamp(v, 1, 30);
+    if (state.completed && !isTimeUp()) {
+      state.completed = false;
+    }
     savePersistedState(state);
     renderHud();
   });
@@ -935,14 +985,25 @@ export function initAiDirector(adapter) {
   startBtn.addEventListener('click', () => {
     if (state.completed) {
       state.completed = false;
-      state.targetMoves = state.moveCount + 4;
+      if (state.durationMin > 0) {
+        state.durationMin = Math.min(30, Math.ceil((state.elapsedSec || 0) / 60) + 1);
+      }
       state.enabled = true;
       state.paused = false;
     } else if (!state.enabled) {
-      const preset = getPalettePreset(state.paletteName);
+      // Art Director autonomously picks its opening palette & vision!
+      const opening = pickRandomBrief();
+      state.paletteName = opening.palette;
+      state.briefId = opening.id;
+      state.paletteMoveCount = 0;
+      state.modeMoveCount = 0;
+      state.visitedModes = [adapter.mode];
+      state.elapsedSec = 0;
+      const preset = getPalettePreset(opening.palette);
       adapter.applyPalette?.(preset.tins, preset.paper);
       state.enabled = true;
       state.paused = false;
+      state.lastNote = `Chose ${opening.palette} — "${opening.title}"`;
       if (state.useLlm) ensureWorker();
     } else {
       state.paused = !state.paused;
@@ -956,14 +1017,11 @@ export function initAiDirector(adapter) {
   });
 
   stopBtn.addEventListener('click', () => {
-    const curPal = state.paletteName;
-    const curBrief = state.briefId;
+    const curDur = state.durationMin;
     const curLlm = state.useLlm;
     Object.assign(state, defaultState(), {
-      paletteName: curPal,
-      briefId: curBrief,
+      durationMin: curDur,
       useLlm: curLlm,
-      targetMoves: getBriefById(curBrief).policy.targetMoves,
     });
     moveInFlight = false;
     stepOnceRequested = false;
@@ -972,11 +1030,17 @@ export function initAiDirector(adapter) {
     renderHud();
   });
 
-  populateBriefs(state.paletteName, state.briefId);
+  saveBtn.addEventListener('click', () => {
+    adapter.downloadPng?.();
+  });
+
   renderHud();
 
   // Auto-resume seamlessly after a cross-mode canvas transfer!
   if (state.enabled && !state.paused && !state.completed) {
+    // Re-apply current palette tins (without overriding paper) on new studio page
+    const curPreset = getPalettePreset(state.paletteName);
+    adapter.applyPalette?.(curPreset.tins, null);
     if (state.useLlm) ensureWorker();
     adapter.onDirectorActiveChange?.(true);
     setTimeout(runNextMove, 650);
@@ -988,6 +1052,7 @@ export function initAiDirector(adapter) {
     getState: () => state,
     destroy: () => {
       destroyed = true;
+      clearInterval(clockInterval);
       if (worker) {
         worker.terminate();
         worker = null;

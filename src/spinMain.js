@@ -4140,9 +4140,10 @@ async function init() {
     mode: 'spin',
     applyPalette: (tins, paperHex) => {
       activeColorHexes = [...tins];
-      applyPaperColor(paperHex);
+      if (paperHex) applyPaperColor(paperHex);
       renderHudPalette();
     },
+    downloadPng: () => painting.downloadPNG(),
     getCanvas: () => painting.colorCanvas,
     isStudioReady: () => sessionStarted && !cpState.isOpen,
     onDirectorActiveChange: (active) => {
@@ -4262,6 +4263,10 @@ async function init() {
   // =========================================================================
   // MAIN 120 HZ PHYSICS + SPINNING TURNTABLE RENDER LOOP
   // =========================================================================
+  const IMPACT_SLOMO_DURATION = 1.90;
+  const IMPACT_SLOMO_RAMPOUT = 0.70;
+  let impactSloMoTimer = 0;
+  let currentTimeScale = 1.0;
   let prevTime = performance.now();
   let physicsAccum = 0;
 
@@ -4272,7 +4277,21 @@ async function init() {
 
     // Spin the raised thin stage cleanly in lockstep with Rapier3D physics once GO! is pressed & unpaused
     const activeSpin = sessionStarted && spinRunning && !paused && !cpState.isOpen;
-    const dt = activeSpin ? rawDt * timeScale : 0;
+    let targetScale = timeScale;
+    if (activeSpin && impactSloMoTimer > 0) {
+      impactSloMoTimer = Math.max(0, impactSloMoTimer - rawDt);
+      const slomoMin = Math.min(timeScale, 0.25);
+      if (impactSloMoTimer < IMPACT_SLOMO_RAMPOUT) {
+        const u = 1.0 - impactSloMoTimer / IMPACT_SLOMO_RAMPOUT;
+        const s = u * u * u * (u * (u * 6.0 - 15.0) + 10.0);
+        targetScale = THREE.MathUtils.lerp(slomoMin, timeScale, s);
+      } else {
+        targetScale = slomoMin;
+      }
+    }
+    const smoothRate = targetScale < currentTimeScale ? 12.0 : 3.2;
+    currentTimeScale += (targetScale - currentTimeScale) * (1.0 - Math.exp(-smoothRate * rawDt));
+    const dt = activeSpin ? rawDt * currentTimeScale : 0;
 
     if (activeSpin && !(aiDirector && aiDirector.isRunning())) {
       // 1-man-at-a-time drop scheduler: spawn next man as soon as previous man is clear of the paper!
@@ -4484,6 +4503,7 @@ async function init() {
               if ((isFirst && relSpeed > 1.8) || (relSpeed > 3.2 && agent.splashCooldown <= 0)) {
                 fluidDrops.spawnImpactBurst(rag, pt, bVel, relSpeed, agent.bodyRgb, isFirst, spinAngle, spinOmega);
                 agent.splashCooldown = isFirst ? 0.24 : 0.18;
+                if (isFirst) impactSloMoTimer = IMPACT_SLOMO_DURATION;
               }
             }
             if (hitWall && relSpeed > 2.8 && agent.splashCooldown <= 0) {

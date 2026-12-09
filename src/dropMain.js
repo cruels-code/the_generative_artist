@@ -3350,9 +3350,10 @@ async function init() {
     mode: 'drop',
     applyPalette: (tins, paperHex) => {
       activeColorHexes = [...tins];
-      applyPaperColor(paperHex);
+      if (paperHex) applyPaperColor(paperHex);
       renderHudPalette();
     },
+    downloadPng: () => painting.downloadPNG(),
     getCanvas: () => painting.colorCanvas,
     isStudioReady: () => sessionStarted && !cpState.isOpen,
     onDirectorActiveChange: (active) => {
@@ -3508,14 +3509,55 @@ async function init() {
     sessionStarted = true;
   }
 
-  // Main animation loop
+  // Main animation loop (per-ragdoll impact slow-mo: only the impacting model slows down!)
+  const IMPACT_SLOMO_DURATION = 1.90;
+  const IMPACT_SLOMO_RAMPOUT = 0.70;
   let prevTime = performance.now();
   let physicsAccum = 0;
+
+  function applyAgentTimeDilation(agent, rawDt) {
+    const prevScale = agent.timeScale ?? 1.0;
+    let targetScale = 1.0;
+    if ((agent.sloMoTimer || 0) > 0) {
+      agent.sloMoTimer = Math.max(0, agent.sloMoTimer - rawDt);
+      const slomoMin = 0.25;
+      if (agent.sloMoTimer < IMPACT_SLOMO_RAMPOUT) {
+        const u = 1.0 - agent.sloMoTimer / IMPACT_SLOMO_RAMPOUT;
+        const s = u * u * u * (u * (u * 6.0 - 15.0) + 10.0);
+        targetScale = THREE.MathUtils.lerp(slomoMin, 1.0, s);
+      } else {
+        targetScale = slomoMin;
+      }
+    }
+    const smoothRate = targetScale < prevScale ? 14.0 : 3.4;
+    let newScale = prevScale + (targetScale - prevScale) * (1.0 - Math.exp(-smoothRate * rawDt));
+    if (Math.abs(1.0 - newScale) < 0.002 && targetScale >= 0.999) newScale = 1.0;
+    agent.timeScale = newScale;
+
+    if (Math.abs(newScale - prevScale) > 1e-4 && agent.ragdoll && agent.ragdoll.parts) {
+      const ratio = newScale / Math.max(0.05, prevScale);
+      const gScale = newScale * newScale;
+      const parts = Object.values(agent.ragdoll.parts);
+      for (let p = 0; p < parts.length; p++) {
+        const b = parts[p]?.body;
+        if (!b) continue;
+        b.setGravityScale(gScale, true);
+        const lv = b.linvel();
+        b.setLinvel({ x: lv.x * ratio, y: lv.y * ratio, z: lv.z * ratio }, true);
+        const av = b.angvel();
+        b.setAngvel({ x: av.x * ratio, y: av.y * ratio, z: av.z * ratio }, true);
+      }
+    }
+  }
 
   function animate(now) {
     requestAnimationFrame(animate);
     const dt = Math.min(0.05, (now - prevTime) / 1000);
     prevTime = now;
+
+    for (let i = 0; i < activeAgents.length; i++) {
+      applyAgentTimeDilation(activeAgents[i], dt);
+    }
 
     // Continuous 1-per-second ragdoll spawner (pauses while color modal is open or AI Director is directing)
     if (sessionStarted && !paused && !cpState.isOpen && !(aiDirector && aiDirector.isRunning())) {
@@ -3547,7 +3589,7 @@ async function init() {
           threat = _threatPos;
         }
         // Uses HumanoidRagdoll's exact built-in biomechanical vestibular, parachute & ligament reflexes!
-        rag.preStep(FIXED_DT, threat);
+        rag.preStep(FIXED_DT * (agent.timeScale ?? 1.0), threat);
       }
 
       world.step(eventQueue);
@@ -3605,6 +3647,7 @@ async function init() {
               const pt = contactPt || a1.ragdoll.parts.pelvis.body.translation();
               fluidDrops.spawnImpactSplash(a1.ragdoll, pt, bodyVel1, relSpeed, a1.bodyRgb, isFirst);
               a1.splashCooldown = isFirst ? 0.24 : 0.20;
+              if (isFirst) a1.sloMoTimer = IMPACT_SLOMO_DURATION;
             }
           }
           a1.ragdoll.onColliderImpact(h1, contactPt, contactNorm, relSpeed, isExternal, false, false);
@@ -3618,6 +3661,7 @@ async function init() {
               const pt = contactPt || a2.ragdoll.parts.pelvis.body.translation();
               fluidDrops.spawnImpactSplash(a2.ragdoll, pt, bodyVel2, relSpeed, a2.bodyRgb, isFirst);
               a2.splashCooldown = isFirst ? 0.24 : 0.20;
+              if (isFirst) a2.sloMoTimer = IMPACT_SLOMO_DURATION;
             }
           }
           a2.ragdoll.onColliderImpact(h2, contactPt, contactNorm, relSpeed, isExternal, false, false);
@@ -3625,7 +3669,7 @@ async function init() {
       });
 
       for (let i = 0; i < activeAgents.length; i++) {
-        activeAgents[i].ragdoll.postStep(FIXED_DT);
+        activeAgents[i].ragdoll.postStep(FIXED_DT * (activeAgents[i].timeScale ?? 1.0));
       }
       physicsAccum -= FIXED_DT;
       steps++;
