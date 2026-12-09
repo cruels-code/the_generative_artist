@@ -1,4 +1,11 @@
-import { pipeline, env } from '@huggingface/transformers';
+const CDN_TRANSFORMERS_URL = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2/dist/transformers.web.min.js';
+
+async function loadTransformers() {
+  if (import.meta.env.VITE_PAGES_CDN_LLM === 'true') {
+    return import(/* @vite-ignore */ CDN_TRANSFORMERS_URL);
+  }
+  return import('@huggingface/transformers');
+}
 
 let generator = null;
 let loading = false;
@@ -17,6 +24,23 @@ async function checkLocalModel(baseUrl) {
 async function initModel({ baseUrl = './' } = {}) {
   if (generator || loading) return;
   loading = true;
+  self.postMessage({ type: 'status', status: 'loading', detail: 'Loading Transformers runtime...' });
+
+  let pipeline, env;
+  try {
+    const mod = await loadTransformers();
+    pipeline = mod.pipeline;
+    env = mod.env;
+  } catch (err) {
+    loading = false;
+    self.postMessage({
+      type: 'status',
+      status: 'error',
+      detail: `LLM runtime unavailable (${err?.message || 'load failed'}) — using Adaptive AI`,
+    });
+    return;
+  }
+
   self.postMessage({ type: 'status', status: 'loading', detail: 'Checking local model...' });
 
   const hasLocal = await checkLocalModel(baseUrl);

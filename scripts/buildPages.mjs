@@ -15,6 +15,7 @@ const res = spawnSync(process.execPath, [viteBin, 'build'], {
   env: {
     ...process.env,
     VITE_DISABLE_MINT: 'true',
+    VITE_PAGES_CDN_LLM: 'true',
   },
 });
 
