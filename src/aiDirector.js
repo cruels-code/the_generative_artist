@@ -483,20 +483,20 @@ function injectDirectorStyles() {
   style.textContent = `
     #ai-director-panel {
       position: fixed;
-      left: 16px;
+      right: 16px;
       bottom: 16px;
-      width: 318px;
+      width: 266px;
       max-width: calc(100vw - 32px);
       z-index: 55;
-      background: rgba(18, 20, 26, 0.90);
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
+      background: rgba(18, 20, 26, 0.88);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
       border: 1px solid rgba(255, 255, 255, 0.14);
-      border-radius: 12px;
+      border-radius: 10px;
       color: #f3f4f6;
       font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
       font-size: 12px;
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.38);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.34);
       overflow: hidden;
     }
     #ai-director-panel.collapsed {
@@ -510,7 +510,7 @@ function injectDirectorStyles() {
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      padding: 9px 12px;
+      padding: 8px 10px;
       background: rgba(255, 255, 255, 0.04);
       border-bottom: 1px solid rgba(255, 255, 255, 0.08);
       cursor: pointer;
@@ -525,9 +525,9 @@ function injectDirectorStyles() {
       font-size: 11px;
     }
     .aid-badge {
-      font-size: 10px;
+      font-size: 9.5px;
       font-weight: 600;
-      padding: 2px 7px;
+      padding: 2px 6px;
       border-radius: 999px;
       background: rgba(99, 102, 241, 0.24);
       color: #c7d2fe;
@@ -545,18 +545,16 @@ function injectDirectorStyles() {
       background: transparent;
       border: none;
       color: #d1d5db;
-      font-size: 15px;
+      font-size: 14px;
       cursor: pointer;
       line-height: 1;
       padding: 0 2px;
     }
     .aid-body {
-      padding: 10px 12px 12px;
+      padding: 9px 10px 10px;
       display: flex;
       flex-direction: column;
-      gap: 8px;
-      max-height: 70vh;
-      overflow-y: auto;
+      gap: 7px;
     }
     .aid-row {
       display: flex;
@@ -569,8 +567,8 @@ function injectDirectorStyles() {
       background: rgba(255, 255, 255, 0.08);
       color: #f9fafb;
       border: 1px solid rgba(255, 255, 255, 0.15);
-      border-radius: 7px;
-      padding: 5px 8px;
+      border-radius: 6px;
+      padding: 5px 7px;
       font-size: 11.5px;
       outline: none;
     }
@@ -578,21 +576,12 @@ function injectDirectorStyles() {
       background: #181a20;
       color: #f9fafb;
     }
-    .aid-brief-box {
-      background: rgba(255, 255, 255, 0.05);
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      border-radius: 8px;
-      padding: 7px 9px;
-      font-size: 11px;
-      line-height: 1.4;
-      color: #d1d5db;
-    }
     .aid-btn {
       flex: 1;
       background: rgba(255, 255, 255, 0.1);
       color: #f9fafb;
       border: 1px solid rgba(255, 255, 255, 0.16);
-      border-radius: 7px;
+      border-radius: 6px;
       padding: 6px 8px;
       font-size: 11.5px;
       font-weight: 600;
@@ -609,77 +598,13 @@ function injectDirectorStyles() {
       flex: 0 0 auto;
       padding: 5px 8px;
     }
-    .aid-llm-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      font-size: 11px;
-      color: #9ca3af;
-    }
-    .aid-llm-row label {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      cursor: pointer;
-    }
-    .aid-status-card {
-      background: rgba(99, 102, 241, 0.12);
-      border: 1px solid rgba(129, 140, 248, 0.25);
-      border-radius: 8px;
-      padding: 7px 9px;
-      font-size: 11px;
-      line-height: 1.38;
-    }
-    .aid-move-meta {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      margin-bottom: 3px;
-      font-weight: 600;
-      color: #e0e7ff;
-    }
-    .aid-swatch {
-      width: 10px;
-      height: 10px;
-      border-radius: 50%;
-      border: 1px solid rgba(255,255,255,0.45);
-      display: inline-block;
-      flex-shrink: 0;
-    }
-    .aid-history-title {
-      font-size: 10px;
-      font-weight: 700;
-      letter-spacing: 0.06em;
-      color: #9ca3af;
-      display: flex;
-      justify-content: space-between;
-    }
-    .aid-history-list {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-    }
-    .aid-hist-item {
-      background: rgba(255, 255, 255, 0.04);
-      border-radius: 6px;
-      padding: 5px 7px;
+    .aid-status-line {
       font-size: 10.5px;
-      line-height: 1.3;
-      border-left: 3px solid #6366f1;
-    }
-    .aid-hist-item.worked { border-left-color: #22c55e; }
-    .aid-hist-item.weak { border-left-color: #f59e0b; }
-    .aid-hist-top {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 6px;
-      font-weight: 600;
-      color: #f3f4f6;
-    }
-    .aid-hist-lesson {
+      line-height: 1.35;
       color: #9ca3af;
-      margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
   `;
   document.head.appendChild(style);
@@ -752,7 +677,7 @@ export function initAiDirector(adapter) {
     });
   }
 
-  // Build floating Director HUD
+  // Build compact right-side Director HUD
   let panel = document.getElementById('ai-director-panel');
   if (panel) panel.remove();
   panel = document.createElement('div');
@@ -774,25 +699,11 @@ export function initAiDirector(adapter) {
       <div class="aid-row">
         <select class="aid-select" id="aid-brief-select" title="Director Brief"></select>
       </div>
-      <div class="aid-brief-box" id="aid-brief-text"></div>
       <div class="aid-row">
         <button type="button" class="aid-btn primary" id="aid-start-btn">Start</button>
-        <button type="button" class="aid-btn" id="aid-step-btn">Step</button>
         <button type="button" class="aid-btn" id="aid-stop-btn">Reset</button>
       </div>
-      <div class="aid-llm-row">
-        <label><input type="checkbox" id="aid-llm-chk" /> Local LLM (SmolLM2)</label>
-        <span id="aid-llm-status">Adaptive AI</span>
-      </div>
-      <div class="aid-status-card" id="aid-status-card">
-        <div class="aid-move-meta" id="aid-move-meta">Ready</div>
-        <div id="aid-note-text"></div>
-      </div>
-      <div class="aid-history-title">
-        <span>5-MOVE PHYSICS MEMORY</span>
-        <span id="aid-cov-text">0% cov</span>
-      </div>
-      <div class="aid-history-list" id="aid-history-list"></div>
+      <div class="aid-status-line" id="aid-status-line">Ready</div>
     </div>
   `;
   document.body.appendChild(panel);
@@ -803,16 +714,9 @@ export function initAiDirector(adapter) {
   const paletteSel = panel.querySelector('#aid-palette-select');
   const briefSel = panel.querySelector('#aid-brief-select');
   const randomBtn = panel.querySelector('#aid-random-btn');
-  const briefTextEl = panel.querySelector('#aid-brief-text');
   const startBtn = panel.querySelector('#aid-start-btn');
-  const stepBtn = panel.querySelector('#aid-step-btn');
   const stopBtn = panel.querySelector('#aid-stop-btn');
-  const llmChk = panel.querySelector('#aid-llm-chk');
-  const llmStatusEl = panel.querySelector('#aid-llm-status');
-  const moveMetaEl = panel.querySelector('#aid-move-meta');
-  const noteTextEl = panel.querySelector('#aid-note-text');
-  const covTextEl = panel.querySelector('#aid-cov-text');
-  const historyListEl = panel.querySelector('#aid-history-list');
+  const statusLineEl = panel.querySelector('#aid-status-line');
 
   // Populate palette dropdown
   for (const preset of COLOR_PRESETS) {
@@ -836,26 +740,21 @@ export function initAiDirector(adapter) {
       state.briefId = found.id;
       state.targetMoves = found.policy.targetMoves;
       briefSel.value = found.id;
-      briefTextEl.textContent = found.prompt;
     }
   }
 
   function renderHud() {
-    const brief = getBriefById(state.briefId);
     paletteSel.value = state.paletteName;
     if (briefSel.value !== state.briefId) {
       populateBriefs(state.paletteName, state.briefId);
     }
-    briefTextEl.textContent = brief.prompt;
-    llmChk.checked = !!state.useLlm;
-    llmStatusEl.textContent = llmDetail;
 
     if (state.completed) {
-      badgeEl.textContent = 'COMPLETE';
+      badgeEl.textContent = 'DONE';
       badgeEl.className = 'aid-badge ready';
       startBtn.textContent = 'Continue';
     } else if (state.enabled && !state.paused) {
-      badgeEl.textContent = moveInFlight ? 'DIRECTING' : 'THINKING';
+      badgeEl.textContent = moveInFlight ? 'RUNNING' : 'THINKING';
       badgeEl.className = 'aid-badge running';
       startBtn.textContent = 'Pause';
     } else if (state.enabled && state.paused) {
@@ -870,37 +769,9 @@ export function initAiDirector(adapter) {
 
     const mv = state.pendingMove || state.lastMove;
     if (mv) {
-      const detail =
-        mv.mode === 'pendulum'
-          ? `F:${Math.round(mv.force * 100)}% · H:${mv.height.toFixed(2)}m · ${mv.azimuth}°`
-          : mv.mode === 'spin'
-          ? `${mv.spinRpm} RPM ${mv.spinDir > 0 ? 'CCW' : 'CW'} · F:${Math.round(mv.force * 100)}%`
-          : `Zone:${mv.dropZone.toUpperCase()} · F:${Math.round(mv.force * 100)}%`;
-      moveMetaEl.innerHTML = `<span class="aid-swatch" style="background:${mv.colorHex}"></span> Move #${mv.moveNum}/${state.targetMoves} · ${mv.mode.toUpperCase()} · ${detail}`;
+      statusLineEl.textContent = `Move ${mv.moveNum}/${state.targetMoves} · ${mv.mode.toUpperCase()} · ${state.lastNote || ''}`;
     } else {
-      moveMetaEl.textContent = `Move ${state.moveCount}/${state.targetMoves} · ${adapter.mode.toUpperCase()}`;
-    }
-    noteTextEl.textContent = state.lastNote || '';
-
-    const tel = analyzeCanvasTelemetry(adapter.getCanvas?.());
-    covTextEl.textContent = `${tel.coveragePct.toFixed(0)}% cov · ${tel.negativeSpacePct.toFixed(0)}% neg`;
-
-    if (state.history.length === 0) {
-      historyListEl.innerHTML = '<div class="aid-hist-lesson">No physics moves recorded yet.</div>';
-    } else {
-      historyListEl.innerHTML = [...state.history]
-        .reverse()
-        .map(
-          (h) => `
-          <div class="aid-hist-item ${h.worked ? 'worked' : 'weak'}">
-            <div class="aid-hist-top">
-              <span><span class="aid-swatch" style="background:${h.colorHex}"></span> #${h.moveNum} ${h.mode.toUpperCase()} · ${h.physics.impactSpeed} m/s · +${h.physics.coverageDelta}%</span>
-              <span>${h.worked ? '✓' : '↺'} ${h.score}</span>
-            </div>
-            <div class="aid-hist-lesson">${h.lesson}</div>
-          </div>`
-        )
-        .join('');
+      statusLineEl.textContent = state.lastNote || 'Ready';
     }
   }
 
@@ -1082,22 +953,6 @@ export function initAiDirector(adapter) {
     }
   });
 
-  stepBtn.addEventListener('click', () => {
-    if (!state.enabled) {
-      const preset = getPalettePreset(state.paletteName);
-      adapter.applyPalette?.(preset.tins, preset.paper);
-      state.enabled = true;
-      state.paused = true;
-      if (state.useLlm) ensureWorker();
-    }
-    state.completed = false;
-    stepOnceRequested = true;
-    adapter.onDirectorActiveChange?.(true);
-    savePersistedState(state);
-    renderHud();
-    runNextMove();
-  });
-
   stopBtn.addEventListener('click', () => {
     const curPal = state.paletteName;
     const curBrief = state.briefId;
@@ -1111,18 +966,6 @@ export function initAiDirector(adapter) {
     moveInFlight = false;
     stepOnceRequested = false;
     adapter.onDirectorActiveChange?.(false);
-    savePersistedState(state);
-    renderHud();
-  });
-
-  llmChk.addEventListener('change', () => {
-    state.useLlm = llmChk.checked;
-    if (state.useLlm) {
-      ensureWorker();
-    } else {
-      llmStatus = 'off';
-      llmDetail = 'Adaptive AI';
-    }
     savePersistedState(state);
     renderHud();
   });
