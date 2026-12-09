@@ -870,8 +870,7 @@ async function init() {
     isStudioReady: () => sessionStarted && !colorModal.isOpen(),
     onDirectorActiveChange: (active) => {
       if (active && (!sessionStarted || colorModal.isOpen())) {
-        const cm = document.getElementById('color-setup-modal');
-        if (cm) cm.classList.add('hidden');
+        colorModal.close();
         sessionStarted = true;
         introCamMode = 'done';
         renderer.domElement.style.filter = '';

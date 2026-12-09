@@ -3357,6 +3357,7 @@ async function init() {
     isStudioReady: () => sessionStarted && !cpState.isOpen,
     onDirectorActiveChange: (active) => {
       if (active && (!sessionStarted || cpState.isOpen)) {
+        selectedStartupMode = 'drop';
         closeColorModal();
       }
     },
