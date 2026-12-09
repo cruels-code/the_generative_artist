@@ -1,4 +1,4 @@
-const CDN_TRANSFORMERS_URL = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2/dist/transformers.web.min.js';
+const CDN_TRANSFORMERS_URL = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.5.1/dist/transformers.min.js';
 
 async function loadTransformers() {
   if (import.meta.env.VITE_PAGES_CDN_LLM === 'true') {
