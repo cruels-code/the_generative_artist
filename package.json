@@ -7,6 +7,8 @@
     "dev": "vite",
     "build": "vite build",
     "build:pages": "node scripts/buildPages.mjs",
+    "build:zip": "node scripts/buildZip.mjs",
+    "fetch-model": "node scripts/fetchDirectorModel.mjs",
     "preview": "vite preview",
     "bake-anims": "node scripts/bakeAnimations.mjs",
     "optimize-models": "node scripts/optimizeModels.mjs",
@@ -14,6 +16,7 @@
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",
+    "@huggingface/transformers": "^4.3.2",
     "@taquito/beacon-wallet": "^25.2.0",
     "@taquito/signer": "^25.2.0",
     "@taquito/taquito": "^25.2.0",

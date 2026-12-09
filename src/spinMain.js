@@ -9,6 +9,7 @@ import { createWarehouseDofRenderer } from './warehouseDof.js';
 import { loadPrebakedClip } from './standUpAnim.js';
 import { SplatterAtlas } from './splatterAtlas.js';
 import { COLOR_PRESETS } from './colorPickerModal.js';
+import { initAiDirector } from './aiDirector.js';
 import {
   savePaperTransfer,
   consumePaperTransfer,
@@ -2928,8 +2929,11 @@ async function init() {
     }
   }
 
-  function spawnSpinDropMan() {
-    const idx = colorIndex % activeColorHexes.length;
+  function spawnSpinDropMan(override = null) {
+    const idx =
+      override && Number.isInteger(override.colorIdx)
+        ? ((override.colorIdx % activeColorHexes.length) + activeColorHexes.length) % activeColorHexes.length
+        : colorIndex % activeColorHexes.length;
     const colorSpec = hexToPaletteSpec(activeColorHexes[idx], idx);
     colorIndex++;
     totalDropped++;
@@ -2939,7 +2943,7 @@ async function init() {
     const dropTheta = Math.random() * Math.PI * 2;
     const dropX = Math.cos(dropTheta) * dropR;
     const dropZ = Math.sin(dropTheta) * dropR;
-    const dropY = 7.4 + Math.random() * 2.0;
+    const dropY = override && typeof override.dropY === 'number' ? override.dropY : 7.4 + Math.random() * 2.0;
     const dropYaw = Math.random() * Math.PI * 2;
     const dropPos = new THREE.Vector3(dropX, dropY, dropZ);
 
@@ -3069,6 +3073,7 @@ async function init() {
 
     if (statDroppedEl) statDroppedEl.textContent = String(totalDropped);
     if (statPhaseEl) statPhaseEl.textContent = 'DROPPING';
+    return agent;
   }
 
   /**
@@ -4130,6 +4135,56 @@ async function init() {
   if (btnColors) btnColors.addEventListener('click', () => openColorModal(cpState.activeSlot, sessionStarted ? 'Done' : 'Start Spin Painting', { allowModeSelect: !sessionStarted }));
   wireSpinTransfer(btnTransferPendulum, './index.html?transfer=1', 'Pendulum Lab');
   wireSpinTransfer(btnTransferDrop, './drop.html?transfer=1', 'Drop Studio');
+
+  const aiDirector = initAiDirector({
+    mode: 'spin',
+    applyPalette: (tins, paperHex) => {
+      activeColorHexes = [...tins];
+      applyPaperColor(paperHex);
+      renderHudPalette();
+    },
+    getCanvas: () => painting.colorCanvas,
+    isStudioReady: () => sessionStarted && !cpState.isOpen,
+    onDirectorActiveChange: (active) => {
+      if (active && (!sessionStarted || cpState.isOpen)) {
+        closeColorModal();
+      }
+    },
+    executeMove: (move, onComplete) => {
+      spinRpm = move.spinRpm;
+      spinDir = move.spinDir;
+      if (valRpmEl) valRpmEl.textContent = `${spinRpm} RPM`;
+      if (!spinRunning) startSpinSession();
+      else updateSpinOmega(false);
+
+      const dropY = 5.5 + move.force * 5.5;
+      const agent = spawnSpinDropMan({ colorIdx: move.colorIdx, dropY });
+      const impactSpeed = Math.sqrt(2 * 9.81 * dropY);
+      setTimeout(() => {
+        const pel = agent?.ragdoll?.parts?.pelvis?.body?.translation?.();
+        const launchDist = pel ? Math.hypot(pel.x, pel.z) : 3.0;
+        onComplete({ impactSpeed, launchDist });
+      }, 4500);
+    },
+    transferToMode: async (targetMode) => {
+      const targetUrl = targetMode === 'drop' ? './drop.html?transfer=1' : './index.html?transfer=1';
+      paused = true;
+      updateSpinOmega();
+      await new Promise((r) => requestAnimationFrame(r));
+      const { colorBlob, bumpBlob } = await painting.exportTransferBlobs();
+      await savePaperTransfer({
+        colorBlob,
+        bumpBlob,
+        paperHex: activePaperHex,
+        palette: activeColorHexes.slice(0, 8),
+        fromMode: 'spin',
+        layerCount: paperLayerCount + 1,
+        hasPaint: true,
+        autoStart: true,
+      });
+      window.location.href = targetUrl;
+    },
+  });
   if (btnPause) btnPause.addEventListener('click', togglePause);
   if (btnClear) btnClear.addEventListener('click', clearCanvasAndScene);
   if (chkTopView) chkTopView.addEventListener('change', () => setTopView(chkTopView.checked));
@@ -4217,7 +4272,7 @@ async function init() {
     const activeSpin = sessionStarted && spinRunning && !paused && !cpState.isOpen;
     const dt = activeSpin ? rawDt * timeScale : 0;
 
-    if (activeSpin) {
+    if (activeSpin && !(aiDirector && aiDirector.isRunning())) {
       // 1-man-at-a-time drop scheduler: spawn next man as soon as previous man is clear of the paper!
       if (!currentDropAgent) {
         nextDropDelay -= dt;

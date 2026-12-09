@@ -34,6 +34,7 @@ const unusedPaths = [
   'model/old-man/Old Russian Guy.Fbx',
   'model/old-man/textures',
   'model/warehouse/Warehouse.fbx',
+  'models/smollm2-135m',
 ];
 
 for (const rel of unusedPaths) {

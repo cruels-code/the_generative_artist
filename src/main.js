@@ -9,6 +9,7 @@ import { createWarehouseDofRenderer } from './warehouseDof.js';
 import { loadPrebakedClip } from './standUpAnim.js';
 import { PaintSystem } from './paintSystem.js';
 import { initColorPickerModal } from './colorPickerModal.js';
+import { initAiDirector } from './aiDirector.js';
 import {
   savePaperTransfer,
   consumePaperTransfer,
@@ -167,12 +168,18 @@ async function init() {
   let paintSystem = null;
   let pendingGrabPot = null;
   let grabDelayTimer = -1;
+  let directorNextPotIdx = null;
+  let directorMoveTracker = null;
 
   function startFetchPaintMission() {
     if (!paintSystem || !ragdoll.autoWalkBack) return;
     pendingGrabPot = null;
     grabDelayTimer = -1;
-    const pot = paintSystem.pickRandomTablePot();
+    const pot =
+      directorNextPotIdx !== null
+        ? paintSystem.pickTablePotByIndex(directorNextPotIdx)
+        : paintSystem.pickRandomTablePot();
+    directorNextPotIdx = null;
     ragdoll.walkToPoint(pot.pickupStandPos, pot.pickupFaceYaw, {
       preferRun: true,
       label: `GETTING ${pot.colorSpec.label} (${pot.colorSpec.dir})`,
@@ -852,6 +859,70 @@ async function init() {
   wirePaperTransfer(document.getElementById('btn-transfer-drop'), './drop.html?transfer=1', 'Drop Studio');
   wirePaperTransfer(document.getElementById('btn-transfer-spin'), './spin.html?transfer=1', 'Spin Studio');
 
+  const aiDirector = initAiDirector({
+    mode: 'pendulum',
+    applyPalette: (tins, paperHex) => {
+      colorModal.setColors({ tins, paper: paperHex });
+      paintSystem.setTinColors(tins);
+      arena.setPaperColor(paperHex);
+    },
+    getCanvas: () => paintSystem.colorCanvas,
+    isStudioReady: () => sessionStarted && !colorModal.isOpen(),
+    onDirectorActiveChange: (active) => {
+      if (active && (!sessionStarted || colorModal.isOpen())) {
+        const cm = document.getElementById('color-setup-modal');
+        if (cm) cm.classList.add('hidden');
+        sessionStarted = true;
+        introCamMode = 'done';
+        renderer.domElement.style.filter = '';
+        camera.position.copy(DEFAULT_CAM_POS);
+        controls.target.copy(DEFAULT_CAM_TARGET);
+        controls.update();
+      }
+    },
+    executeMove: (move, onComplete) => {
+      const mass = Math.round(140 + move.force * 420);
+      const releaseAngleDeg = Math.round(34 + move.force * 56);
+      pendulum.configure({
+        mass,
+        impactHeight: move.height,
+        releaseAngleDeg,
+        poweredMode: false,
+      });
+      pendulum.cock(releaseAngleDeg, move.azimuth);
+      standYaw = pendulum.getFacingYawForMan ? pendulum.getFacingYawForMan() : standYaw;
+      const pot = paintSystem.pickTablePotByIndex(move.colorIdx);
+      paintSystem.grabPot(pot);
+      ragdoll.standUp(STAND_POS, standYaw);
+      directorMoveTracker = {
+        startTime: performance.now(),
+        impacted: false,
+        impactTime: 0,
+        peakSpeed: 0,
+        onComplete,
+      };
+      autoReleaseTimer = 0.45;
+    },
+    transferToMode: async (targetMode) => {
+      const targetUrl = targetMode === 'spin' ? './spin.html?transfer=1' : './drop.html?transfer=1';
+      await new Promise((r) => requestAnimationFrame(r));
+      const colorBlob = canvasToTransferData(paintSystem.colorCanvas);
+      const bumpBlob = canvasToTransferData(paintSystem.bumpCanvas);
+      const curColors = colorModal.getColors();
+      await savePaperTransfer({
+        colorBlob,
+        bumpBlob,
+        paperHex: arena.getPaperColor(),
+        palette: curColors.tins,
+        fromMode: 'pendulum',
+        layerCount: paperLayerCount + 1,
+        hasPaint: true,
+        autoStart: true,
+      });
+      window.location.href = targetUrl;
+    },
+  });
+
   // Time scale buttons (optional if present in DOM)
   const speedBtns = document.querySelectorAll('#speed-group button');
   function setBaseSpeed(s) {
@@ -1174,6 +1245,13 @@ async function init() {
         if (isPendHit && relSpeed > 1.8) {
           pendulum.onStruckRagdoll(56.0);
         }
+        if (isPendHit && directorMoveTracker && relSpeed > 0.8) {
+          directorMoveTracker.peakSpeed = Math.max(directorMoveTracker.peakSpeed, relSpeed);
+          if (!directorMoveTracker.impacted) {
+            directorMoveTracker.impacted = true;
+            directorMoveTracker.impactTime = now;
+          }
+        }
 
         if (isPendHit && relSpeed > 2.2) {
           const intensity = THREE.MathUtils.clamp((relSpeed - 2.0) / 8.0, 0.25, 1.0);
@@ -1201,6 +1279,19 @@ async function init() {
     }
     ragdoll.syncToVisuals(interpAlpha);
     paintSystem.update(rawDt * activeScale, now, smoothFps, interpAlpha);
+
+    if (directorMoveTracker) {
+      const elapsed = (now - directorMoveTracker.startTime) * 0.001;
+      const sinceHit = directorMoveTracker.impacted ? (now - directorMoveTracker.impactTime) * 0.001 : 0;
+      if ((directorMoveTracker.impacted && sinceHit >= 2.8) || elapsed >= 9.5) {
+        ragdoll.getCenterOfMass(com, interpAlpha);
+        const launchDist = Math.hypot(com.x, com.z);
+        const done = directorMoveTracker.onComplete;
+        const spd = directorMoveTracker.peakSpeed;
+        directorMoveTracker = null;
+        done({ impactSpeed: spd, launchDist });
+      }
+    }
 
     // Update grab tether line visual
     if (grabState.active && grabState.partName) {

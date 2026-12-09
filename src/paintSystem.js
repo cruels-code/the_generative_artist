@@ -1695,6 +1695,12 @@ export class PaintSystem {
     return active[idx];
   }
 
+  pickTablePotByIndex(idx) {
+    const active = this.getActiveTablePots();
+    const safeIdx = ((Math.floor(idx || 0) % active.length) + active.length) % active.length;
+    return active[safeIdx];
+  }
+
   /**
    * Returns circular XZ obstacle descriptors for all 4 paint tables so the man steers cleanly around them.
    */

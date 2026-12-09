@@ -9,6 +9,7 @@ import { createWarehouseDofRenderer } from './warehouseDof.js';
 import { loadPrebakedClip } from './standUpAnim.js';
 import { SplatterAtlas } from './splatterAtlas.js';
 import { COLOR_PRESETS } from './colorPickerModal.js';
+import { initAiDirector } from './aiDirector.js';
 import {
   savePaperTransfer,
   consumePaperTransfer,
@@ -2424,7 +2425,7 @@ async function init() {
     }
   }
 
-  function spawnRagdoll() {
+  function spawnRagdoll(override = null) {
     if (activeAgents.length >= MAX_ACTIVE_RAGDOLLS) {
       const oldestFading =
         activeAgents.find((a) => a.fadeOutStarted) ||
@@ -2433,15 +2434,18 @@ async function init() {
       if (oldestFading) removeAgent(oldestFading);
     }
 
-    const idx = colorIndex % activeColorHexes.length;
+    const idx =
+      override && Number.isInteger(override.colorIdx)
+        ? ((override.colorIdx % activeColorHexes.length) + activeColorHexes.length) % activeColorHexes.length
+        : colorIndex % activeColorHexes.length;
     const colorSpec = hexToPaletteSpec(activeColorHexes[idx], idx);
     colorIndex++;
     totalDropped++;
 
     const margin = PAPER_SIZE * 0.42;
-    const dropX = (Math.random() * 2 - 1) * margin;
-    const dropZ = (Math.random() * 2 - 1) * margin;
-    const dropY = 11.5 + Math.random() * 4.0;
+    const dropX = override && typeof override.dropX === 'number' ? override.dropX : (Math.random() * 2 - 1) * margin;
+    const dropZ = override && typeof override.dropZ === 'number' ? override.dropZ : (Math.random() * 2 - 1) * margin;
+    const dropY = override && typeof override.dropY === 'number' ? override.dropY : 11.5 + Math.random() * 4.0;
     const dropYaw = Math.random() * Math.PI * 2;
     const dropPos = new THREE.Vector3(dropX, dropY, dropZ);
 
@@ -2593,6 +2597,7 @@ async function init() {
 
     if (statDroppedEl) statDroppedEl.textContent = String(totalDropped);
     if (statActiveEl) statActiveEl.textContent = String(activeAgents.length);
+    return agent;
   }
 
   /**
@@ -3340,6 +3345,69 @@ async function init() {
   }
   wireDropTransfer(btnTransferPendulum, './index.html?transfer=1', 'Pendulum Lab');
   wireDropTransfer(btnTransferSpin, './spin.html?transfer=1', 'Spin Studio');
+
+  const aiDirector = initAiDirector({
+    mode: 'drop',
+    applyPalette: (tins, paperHex) => {
+      activeColorHexes = [...tins];
+      applyPaperColor(paperHex);
+      renderHudPalette();
+    },
+    getCanvas: () => painting.colorCanvas,
+    isStudioReady: () => sessionStarted && !cpState.isOpen,
+    onDirectorActiveChange: (active) => {
+      if (active && (!sessionStarted || cpState.isOpen)) {
+        closeColorModal();
+      }
+    },
+    executeMove: (move, onComplete) => {
+      const pickZoneCoords = (zone) => {
+        const m = PAPER_SIZE * 0.36;
+        const jitter = () => (Math.random() - 0.5) * 2.2;
+        if (zone === 'center') return [jitter(), jitter()];
+        if (zone === 'nw') return [-m * 0.65 + jitter() * 0.6, -m * 0.65 + jitter() * 0.6];
+        if (zone === 'ne') return [m * 0.65 + jitter() * 0.6, -m * 0.65 + jitter() * 0.6];
+        if (zone === 'se') return [m * 0.65 + jitter() * 0.6, m * 0.65 + jitter() * 0.6];
+        if (zone === 'sw') return [-m * 0.65 + jitter() * 0.6, m * 0.65 + jitter() * 0.6];
+        if (zone === 'edge') {
+          const a = Math.random() * Math.PI * 2;
+          return [Math.cos(a) * m * 0.9, Math.sin(a) * m * 0.9];
+        }
+        return [(Math.random() * 2 - 1) * m, (Math.random() * 2 - 1) * m];
+      };
+      const dropY = 6.0 + move.force * 10.5;
+      const [dx1, dz1] = pickZoneCoords(move.dropZone);
+      const count = move.force > 0.74 ? 2 : 1;
+      spawnRagdoll({ colorIdx: move.colorIdx, dropX: dx1, dropZ: dz1, dropY });
+      if (count > 1) {
+        setTimeout(() => {
+          const [dx2, dz2] = pickZoneCoords(move.dropZone);
+          spawnRagdoll({ colorIdx: move.colorIdx, dropX: dx2, dropZ: dz2, dropY });
+        }, 280);
+      }
+      const impactSpeed = Math.sqrt(2 * 9.81 * dropY);
+      setTimeout(() => {
+        onComplete({ impactSpeed, launchDist: Math.hypot(dx1, dz1) });
+      }, 3100);
+    },
+    transferToMode: async (targetMode) => {
+      const targetUrl = targetMode === 'spin' ? './spin.html?transfer=1' : './index.html?transfer=1';
+      paused = true;
+      await new Promise((r) => requestAnimationFrame(r));
+      const { colorBlob, bumpBlob } = await painting.exportTransferBlobs();
+      await savePaperTransfer({
+        colorBlob,
+        bumpBlob,
+        paperHex: activePaperHex,
+        palette: activeColorHexes.slice(0, 8),
+        fromMode: 'drop',
+        layerCount: paperLayerCount + 1,
+        hasPaint: true,
+        autoStart: true,
+      });
+      window.location.href = targetUrl;
+    },
+  });
   if (btnPause) btnPause.addEventListener('click', togglePause);
   if (btnClear) {
     btnClear.addEventListener('click', () => {
@@ -3448,8 +3516,8 @@ async function init() {
     const dt = Math.min(0.05, (now - prevTime) / 1000);
     prevTime = now;
 
-    // Continuous 1-per-second ragdoll spawner (pauses while color modal is open)
-    if (sessionStarted && !paused && !cpState.isOpen) {
+    // Continuous 1-per-second ragdoll spawner (pauses while color modal is open or AI Director is directing)
+    if (sessionStarted && !paused && !cpState.isOpen && !(aiDirector && aiDirector.isRunning())) {
       dropAccumulator += dt;
       if (dropAccumulator >= DROP_INTERVAL) {
         dropAccumulator -= DROP_INTERVAL;
