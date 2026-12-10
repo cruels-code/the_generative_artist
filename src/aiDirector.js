@@ -7,6 +7,7 @@ import {
 } from './aiDirectorBriefs.js';
 
 const STORAGE_KEY = 'tga_ai_director_v1';
+const TRANSFER_FLAG_KEY = 'tga_ai_director_transferring';
 const MAX_HISTORY = 5;
 const MIN_MOVES_PER_MODE = 5;
 const MAX_MOVES_PER_MODE = 8;
@@ -58,6 +59,7 @@ function defaultState() {
       forceOffset: 0,
       heightOffset: 0,
       rpmOffset: 0,
+      viscosityOffset: 0,
       lastAzimuth: 90,
       lastDropZone: 'center',
       recentColors: [],
@@ -70,7 +72,7 @@ function defaultState() {
 
 function loadPersistedState() {
   try {
-    const raw = sessionStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(STORAGE_KEY) || sessionStorage.getItem(STORAGE_KEY);
     if (!raw) return defaultState();
     const parsed = JSON.parse(raw);
     const base = defaultState();
@@ -94,7 +96,7 @@ function loadPersistedState() {
 
 function savePersistedState(state) {
   try {
-    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch {
     // Ignore storage quota errors
   }
@@ -200,25 +202,31 @@ function chooseModeAdaptive(brief, state, telemetry, currentMode) {
   const p = brief.policy;
   const otherModes = ['pendulum', 'drop', 'spin'].filter((m) => m !== currentMode);
   const visited = Array.isArray(state.visitedModes) ? state.visitedModes : [];
+  const unvisitedOthers = otherModes.filter((m) => !visited.includes(m));
 
-  const scores = otherModes.map((m) => {
-    // Allow every mode a minimum floor once switching so the Director always shapes composition across modes
-    const base = Math.max(0.18, p.modeWeights[m] ?? 0.33);
+  // If only one mode hasn't been visited yet in this cycle (e.g. Spin), guarantee we visit it!
+  if (unvisitedOthers.length === 1) {
+    return unvisitedOthers[0];
+  }
+
+  const candidateModes = unvisitedOthers.length > 0 ? unvisitedOthers : otherModes;
+  const scores = candidateModes.map((m) => {
+    // Healthy floor weight for all 3 modes so Pendulum, Drop, and Spin all get real canvas time
+    const base = Math.max(0.28, p.modeWeights[m] ?? 0.33);
     const learnedReward = state.learned.modeScores[m] ?? 0.6;
-    const unvisitedBonus = visited.includes(m) ? 1.0 : 1.65;
     const recentFails = state.history.slice(-2).filter((h) => h.mode === m && !h.worked).length;
     const failPenalty = recentFails >= 2 ? 0.55 : 1.0;
-    return base * (0.55 + learnedReward * 0.7) * unvisitedBonus * failPenalty;
+    return base * (0.55 + learnedReward * 0.7) * failPenalty;
   });
 
   const sum = scores.reduce((a, b) => a + b, 0);
-  if (sum <= 0) return otherModes[0];
+  if (sum <= 0) return candidateModes[0];
   let r = Math.random() * sum;
-  for (let i = 0; i < otherModes.length; i++) {
+  for (let i = 0; i < candidateModes.length; i++) {
     r -= scores[i];
-    if (r <= 0) return otherModes[i];
+    if (r <= 0) return candidateModes[i];
   }
-  return otherModes[0];
+  return candidateModes[0];
 }
 
 function chooseColorIdx(brief, state, paletteTins) {
@@ -298,13 +306,22 @@ function buildAdaptiveMove(brief, state, telemetry, paletteTins, currentMode) {
   // Drop zone
   const dropZone = chooseDropZone(brief, state, telemetry);
 
-  // Spin RPM & direction
+  // Spin RPM, direction & paint viscosity (0.0 Fluid .. 0.5 Gloss .. 1.0 Thick)
   let spinRpm = p.spinRpmRange[0] + Math.random() * (p.spinRpmRange[1] - p.spinRpmRange[0]);
   if (p.sequenceHint === 'spin-high-to-low') {
     spinRpm = p.spinRpmRange[1] - progress * (p.spinRpmRange[1] - p.spinRpmRange[0]);
   }
-  spinRpm = Math.round(clamp(spinRpm + state.learned.rpmOffset, 8, 64));
+  spinRpm = Math.round(clamp(spinRpm + state.learned.rpmOffset, 8, 60));
   const spinDir = state.moveCount % 3 === 0 ? -1 : 1;
+
+  const txt = `${brief.title} ${brief.prompt}`.toLowerCase();
+  let viscosity = 0.30 + Math.random() * 0.35;
+  if (/magma|molten|thick|clay|concrete|mud|velvet|heavy|monolithic|puddle|swamp/.test(txt)) {
+    viscosity = 0.68 + Math.random() * 0.28;
+  } else if (/ink|water|rain|mist|airy|speckle|flicker|tendril|whip|streak|splatter|spray|fog/.test(txt)) {
+    viscosity = 0.05 + Math.random() * 0.26;
+  }
+  viscosity = +clamp(viscosity + (state.learned.viscosityOffset || 0), 0.02, 0.98).toFixed(2);
 
   const lastEntry = state.history[state.history.length - 1];
   const learnCue = lastEntry
@@ -324,6 +341,7 @@ function buildAdaptiveMove(brief, state, telemetry, paletteTins, currentMode) {
     dropZone,
     spinRpm,
     spinDir,
+    viscosity,
     reason: learnCue,
     source: 'adaptive',
   };
@@ -334,10 +352,13 @@ function mergeLlmDecision(baseMove, llmRaw, brief, paletteTins, state, currentMo
   const p = brief.policy;
   const validModes = ['pendulum', 'drop', 'spin'];
   let mode = validModes.includes(llmRaw.mode) ? llmRaw.mode : baseMove.mode;
-  // Enforce >= 5 impressions in current mode before switching, and guaranteed switch at >= 8
+  // Enforce >= 5 impressions in current mode before switching, and respect scheduled mode switches
   const inMode = state.modeMoveCount || 0;
   if (inMode < MIN_MOVES_PER_MODE) {
     mode = currentMode;
+  } else if (baseMove.mode !== currentMode) {
+    // Follow the Director's scheduled mode transition (ensures Pendulum, Drop & Spin all get visited)
+    mode = baseMove.mode;
   } else if (inMode >= MAX_MOVES_PER_MODE && mode === currentMode) {
     mode = baseMove.mode;
   }
@@ -368,10 +389,14 @@ function mergeLlmDecision(baseMove, llmRaw, brief, paletteTins, state, currentMo
 
   const spinRpm =
     typeof llmRaw.spinRpm === 'number' && Number.isFinite(llmRaw.spinRpm)
-      ? Math.round(clamp(llmRaw.spinRpm, 8, 64))
+      ? Math.round(clamp(llmRaw.spinRpm, 8, 60))
       : baseMove.spinRpm;
 
   const spinDir = llmRaw.spinDir === -1 || llmRaw.spinDir === 1 ? llmRaw.spinDir : baseMove.spinDir;
+  const viscosity =
+    typeof llmRaw.viscosity === 'number' && Number.isFinite(llmRaw.viscosity)
+      ? +clamp(llmRaw.viscosity, 0.02, 0.98).toFixed(2)
+      : baseMove.viscosity;
   const reason =
     typeof llmRaw.reason === 'string' && llmRaw.reason.trim().length > 4
       ? llmRaw.reason.trim().slice(0, 120)
@@ -388,6 +413,7 @@ function mergeLlmDecision(baseMove, llmRaw, brief, paletteTins, state, currentMo
     dropZone,
     spinRpm,
     spinDir,
+    viscosity,
     reason,
     source: 'llm',
   };
@@ -453,9 +479,11 @@ function evaluateAndLearn(state, brief, move, physicsOutcome, telBefore, telAfte
     lesson = `Heavy coverage (${covAfter.toFixed(0)}%) — dialing force down for negative space`;
   } else if (move.mode === 'spin' && edgeDelta < 0.15) {
     L.rpmOffset = Math.round(clamp(L.rpmOffset + 5, -15, 15));
-    lesson = `Tight spin (+${covDelta.toFixed(1)}%) — raising RPM for wider fling`;
+    L.viscosityOffset = +clamp((L.viscosityOffset || 0) - 0.10, -0.35, 0.35).toFixed(3);
+    lesson = `Tight spin (+${covDelta.toFixed(1)}%) — raising RPM & thinning paint for wider fling`;
   } else {
     L.forceOffset = +(L.forceOffset * 0.85).toFixed(3);
+    L.viscosityOffset = +((L.viscosityOffset || 0) * 0.85).toFixed(3);
     lesson = `Effective ${move.mode} (${impactSpeed.toFixed(1)} m/s, +${covDelta.toFixed(1)}%) — reinforced`;
   }
 
@@ -471,6 +499,7 @@ function evaluateAndLearn(state, brief, move, physicsOutcome, telBefore, telAfte
       dropZone: move.dropZone,
       spinRpm: move.spinRpm,
       spinDir: move.spinDir,
+      viscosity: move.viscosity,
     },
     physics: {
       impactSpeed: +impactSpeed.toFixed(2),
@@ -684,12 +713,15 @@ export function initAiDirector(adapter) {
         if (msg.type === 'status') {
           llmStatus = msg.status;
           llmDetail = msg.detail || msg.status;
+          if (msg.status === 'ready' || msg.status === 'error') {
+            console.log(`%c[AI Director] 🤖 ${llmDetail}`, msg.status === 'ready' ? 'color:#15803d;font-weight:bold' : 'color:#b45309');
+          }
           renderHud();
         } else if (msg.type === 'decision') {
           const cb = pendingWorkerReqs.get(msg.id);
           if (cb) {
             pendingWorkerReqs.delete(msg.id);
-            cb(msg.decision || null);
+            cb({ decision: msg.decision || null, rawText: msg.rawText || '', error: msg.error || null });
           }
         }
       };
@@ -790,6 +822,11 @@ export function initAiDirector(adapter) {
     // Keep existing paper colour intact while evolving paint colours!
     adapter.applyPalette?.(nextPreset.tins, null);
     state.lastNote = `Shifted palette -> ${nextBrief.palette} (${nextBrief.title})`;
+    console.log(
+      `%c[AI Director] 🎨 Palette Shift -> ${nextBrief.palette} · "${nextBrief.title}"`,
+      'color:#7c3aed;font-weight:bold',
+      { prompt: nextBrief.prompt, tins: nextPreset.tins }
+    );
   }
 
   function renderHud() {
@@ -883,10 +920,26 @@ export function initAiDirector(adapter) {
 
     if (!move || move.mode !== adapter.mode) {
       const baseMove = buildAdaptiveMove(brief, state, telBefore, preset.tins, adapter.mode);
+      let llmRawText = '';
       if (state.useLlm && llmStatus === 'ready') {
         state.lastNote = 'Thinking from 5-move physics memory...';
         renderHud();
-        const llmDecision = await queryLlm({
+        console.log(
+          `%c[AI Director] 🧠 Move #${state.moveCount + 1} Thinking (SmolLM2-135M)...`,
+          'color:#2563eb;font-weight:bold',
+          {
+            brief: `${state.paletteName} · ${brief.title}`,
+            mode: `${adapter.mode} (${state.modeMoveCount || 0}/5+)`,
+            canvas: {
+              cov: `${telBefore.coveragePct.toFixed(1)}%`,
+              neg: `${telBefore.negativeSpacePct.toFixed(1)}%`,
+              center: `${telBefore.centerDensity.toFixed(1)}%`,
+              edge: `${telBefore.edgeDensity.toFixed(1)}%`,
+            },
+            last5Moves: state.history.map((h) => `#${h.moveNum} ${h.mode} ${h.worked ? '✓' : '↺'}${h.score} (${h.lesson})`),
+          }
+        );
+        const llmRes = await queryLlm({
           brief,
           palette: preset.tins,
           telemetry: telBefore,
@@ -895,23 +948,51 @@ export function initAiDirector(adapter) {
           moveNum: state.moveCount + 1,
           targetMoves: state.targetMoves,
         });
-        move = mergeLlmDecision(baseMove, llmDecision, brief, preset.tins, state, adapter.mode);
+        llmRawText = llmRes?.rawText || '';
+        move = mergeLlmDecision(baseMove, llmRes?.decision || null, brief, preset.tins, state, adapter.mode);
       } else {
         move = baseMove;
       }
+      console.log(
+        `%c[AI Director] ▶ Move #${move.moveNum} Decision (${move.source.toUpperCase()})`,
+        'color:#0f766e;font-weight:bold',
+        {
+          mode: move.mode,
+          color: `#${move.colorIdx} (${move.colorHex})`,
+          force: move.force,
+          height: move.height,
+          azimuth: `${move.azimuth}°`,
+          dropZone: move.dropZone,
+          spinRpm: move.spinRpm,
+          spinDir: move.spinDir > 0 ? 'CCW' : 'CW',
+          viscosity: `${move.viscosity} (${move.viscosity < 0.28 ? 'Fluid' : move.viscosity < 0.62 ? 'Gloss' : 'Thick'})`,
+          reason: move.reason,
+          ...(llmRawText ? { llmRaw: llmRawText.trim() } : {}),
+        }
+      );
     }
 
     // If the Director decided to change studio modes (after >= 5 impressions in current mode)
     if (move.mode !== adapter.mode) {
+      console.log(
+        `%c[AI Director] 🔀 Switching Mode: ${adapter.mode.toUpperCase()} -> ${move.mode.toUpperCase()} (after ${state.modeMoveCount || 0} impressions)`,
+        'color:#d97706;font-weight:bold'
+      );
       maybeShiftPalette(true);
       state.modeMoveCount = 0;
+      if (state.visitedModes.length >= 3) {
+        state.visitedModes = [adapter.mode];
+      }
       state.pendingMove = move;
       state.lastNote = `Switching to ${move.mode.toUpperCase()}...`;
       savePersistedState(state);
       renderHud();
       try {
+        sessionStorage.setItem(TRANSFER_FLAG_KEY, '1');
+        await adapter.saveAutosave?.();
         await adapter.transferToMode(move.mode);
       } catch (err) {
+        sessionStorage.removeItem(TRANSFER_FLAG_KEY);
         console.error('[aiDirector] Transfer failed, falling back to current mode:', err);
         move.mode = adapter.mode;
         state.pendingMove = move;
@@ -933,7 +1014,15 @@ export function initAiDirector(adapter) {
     const finishMove = (physicsOutcome) => {
       if (destroyed) return;
       const telAfter = analyzeCanvasTelemetry(adapter.getCanvas?.());
-      evaluateAndLearn(state, brief, move, physicsOutcome || {}, telBefore, telAfter);
+      const entry = evaluateAndLearn(state, brief, move, physicsOutcome || {}, telBefore, telAfter);
+      console.log(
+        `%c[AI Director] 📊 Move #${entry.moveNum} ${entry.worked ? 'WORKED ✓' : 'WEAK ↺'} (${entry.score}/100) — ${entry.lesson}`,
+        entry.worked ? 'color:#15803d;font-weight:bold' : 'color:#b45309;font-weight:bold',
+        {
+          physics: entry.physics,
+          learned: { ...state.learned },
+        }
+      );
       state.modeMoveCount = (state.modeMoveCount || 0) + 1;
       state.paletteMoveCount = (state.paletteMoveCount || 0) + 1;
       state.pendingMove = null;
@@ -948,6 +1037,7 @@ export function initAiDirector(adapter) {
         adapter.onDirectorActiveChange?.(false);
       }
       savePersistedState(state);
+      adapter.saveAutosave?.().catch?.(() => {});
       renderHud();
 
       if (state.enabled && !state.paused && !state.completed) {
@@ -1004,6 +1094,11 @@ export function initAiDirector(adapter) {
       state.enabled = true;
       state.paused = false;
       state.lastNote = `Chose ${opening.palette} — "${opening.title}"`;
+      console.log(
+        `%c[AI Director] 🎬 Session Started · ${opening.palette} · "${opening.title}"`,
+        'color:#18181b;font-weight:bold',
+        { prompt: opening.prompt, duration: state.durationMin > 0 ? `${state.durationMin} min` : '∞', tins: preset.tins }
+      );
       if (state.useLlm) ensureWorker();
     } else {
       state.paused = !state.paused;
@@ -1026,6 +1121,7 @@ export function initAiDirector(adapter) {
     moveInFlight = false;
     stepOnceRequested = false;
     adapter.onDirectorActiveChange?.(false);
+    adapter.clearAutosave?.().catch?.(() => {});
     savePersistedState(state);
     renderHud();
   });
@@ -1034,10 +1130,33 @@ export function initAiDirector(adapter) {
     adapter.downloadPng?.();
   });
 
+  const onVisChange = () => {
+    if (document.visibilityState === 'hidden' && state.moveCount > 0) {
+      savePersistedState(state);
+      adapter.saveAutosave?.().catch?.(() => {});
+    }
+  };
+  document.addEventListener('visibilitychange', onVisChange);
+
+  // Distinguish seamless in-session mode transfer vs returning after closing the browser
+  let isCrossModeTransfer = false;
+  try {
+    isCrossModeTransfer = sessionStorage.getItem(TRANSFER_FLAG_KEY) === '1';
+    sessionStorage.removeItem(TRANSFER_FLAG_KEY);
+  } catch {}
+
+  if (!isCrossModeTransfer && state.enabled && !state.completed && state.moveCount > 0) {
+    // Returning after closing the tab/browser: restore canvas & progress paused so user can press Resume!
+    state.paused = true;
+    state.pendingMove = null;
+    state.lastNote = `Resumed #${state.moveCount} — press Resume or Reset.`;
+    savePersistedState(state);
+  }
+
   renderHud();
 
   // Auto-resume seamlessly after a cross-mode canvas transfer!
-  if (state.enabled && !state.paused && !state.completed) {
+  if (isCrossModeTransfer && state.enabled && !state.paused && !state.completed) {
     // Re-apply current palette tins (without overriding paper) on new studio page
     const curPreset = getPalettePreset(state.paletteName);
     adapter.applyPalette?.(curPreset.tins, null);

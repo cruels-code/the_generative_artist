@@ -15,6 +15,9 @@ import {
   consumePaperTransfer,
   canvasToTransferData,
   blobToDrawable,
+  saveCanvasAutosave,
+  loadCanvasAutosave,
+  clearCanvasAutosave,
 } from './paperTransfer.js';
 
 if (import.meta.hot) {
@@ -3354,6 +3357,22 @@ async function init() {
       renderHudPalette();
     },
     downloadPng: () => painting.downloadPNG(),
+    saveAutosave: async () => {
+      const { colorBlob, bumpBlob } = await painting.exportTransferBlobs();
+      await saveCanvasAutosave({
+        colorBlob,
+        bumpBlob,
+        paperHex: activePaperHex,
+        palette: activeColorHexes.slice(0, 8),
+        mode: 'drop',
+        layerCount: paperLayerCount,
+      });
+    },
+    clearAutosave: async () => {
+      contactScanner.cancelPending();
+      painting.clear();
+      await clearCanvasAutosave();
+    },
     getCanvas: () => painting.colorCanvas,
     isStudioReady: () => sessionStarted && !cpState.isOpen,
     onDirectorActiveChange: (active) => {
@@ -3504,6 +3523,27 @@ async function init() {
     if (loaderEl) loaderEl.classList.add('fade-out');
     sessionStarted = true;
   } else {
+    try {
+      const saved = await loadCanvasAutosave();
+      if (saved && saved.colorBlob) {
+        if (Array.isArray(saved.palette) && saved.palette.length > 0) {
+          activeColorHexes = [...saved.palette];
+        }
+        if (saved.paperHex) applyPaperColor(saved.paperHex);
+        paperLayerCount = saved.layerCount || 1;
+        renderHudPalette();
+        const [colorImg, bumpImg] = await Promise.all([
+          blobToDrawable(saved.colorBlob),
+          blobToDrawable(saved.bumpBlob),
+        ]);
+        painting.importPaperLayer(colorImg, bumpImg);
+        painting.flushTexture();
+        if (colorImg && typeof colorImg.close === 'function') colorImg.close();
+        if (bumpImg && typeof bumpImg.close === 'function') bumpImg.close();
+      }
+    } catch (err) {
+      console.warn('Could not restore saved canvas:', err);
+    }
     setProgress(100, 'Ready!');
     if (loaderEl) loaderEl.classList.add('fade-out');
     sessionStarted = true;

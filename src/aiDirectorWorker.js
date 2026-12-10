@@ -119,7 +119,7 @@ function buildPrompt(payload) {
   const system =
     'You are an autonomous 3D generative art director. Reply with ONLY one compact JSON object and nothing else. ' +
     'Keys: mode ("pendulum"|"drop"|"spin"), colorIdx (0-7), force (0.15-1.0), height (0.5-1.35), azimuth (0-359), ' +
-    'dropZone ("center"|"nw"|"ne"|"se"|"sw"|"edge"|"scatter"), spinRpm (8-62), spinDir (1|-1), reason (max 14 words).';
+    'dropZone ("center"|"nw"|"ne"|"se"|"sw"|"edge"|"scatter"), spinRpm (8-60), spinDir (1|-1), viscosity (0.02-0.98), reason (max 14 words).';
 
   const user =
     `Brief: ${brief.title} — ${brief.prompt}\n` +

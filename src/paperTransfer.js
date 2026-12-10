@@ -195,3 +195,116 @@ export async function consumePaperTransfer() {
     tx.onabort = () => finish(reject, tx.error || new Error('Paper transfer read aborted'));
   });
 }
+
+const AUTOSAVE_KEY = 'autosave';
+
+/**
+ * Persists a lossless canvas snapshot in IndexedDB so returning users can resume
+ * their exact artwork after closing the tab or browser.
+ */
+export async function saveCanvasAutosave({
+  colorBlob = null,
+  bumpBlob = null,
+  paperHex = '#faf6ee',
+  palette = [],
+  mode = 'pendulum',
+  layerCount = 1,
+} = {}) {
+  if (!colorBlob) return false;
+  const db = await openTransferDB();
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        try { db.close(); } catch (_) {}
+        reject(new Error('Autosave write timed out'));
+      }
+    }, 10000);
+    const finish = (fn, val) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try { db.close(); } catch (_) {}
+      fn(val);
+    };
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    tx.objectStore(STORE_NAME).put(
+      {
+        colorBlob,
+        bumpBlob,
+        paperHex,
+        palette: Array.isArray(palette) ? [...palette] : [],
+        mode,
+        layerCount: Math.max(1, layerCount | 0),
+        timestamp: Date.now(),
+      },
+      AUTOSAVE_KEY
+    );
+    tx.oncomplete = () => finish(resolve, true);
+    tx.onerror = () => finish(reject, tx.error || new Error('Failed to write autosave'));
+    tx.onabort = () => finish(reject, tx.error || new Error('Autosave write aborted'));
+  });
+}
+
+/**
+ * Loads the persisted canvas autosave (without deleting it) so the user can resume.
+ */
+export async function loadCanvasAutosave() {
+  const db = await openTransferDB();
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        try { db.close(); } catch (_) {}
+        reject(new Error('Autosave read timed out'));
+      }
+    }, 10000);
+    const finish = (fn, val) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try { db.close(); } catch (_) {}
+      fn(val);
+    };
+    const tx = db.transaction(STORE_NAME, 'readonly');
+    const getReq = tx.objectStore(STORE_NAME).get(AUTOSAVE_KEY);
+    let record = null;
+    getReq.onsuccess = () => {
+      record = getReq.result || null;
+    };
+    tx.oncomplete = () => finish(resolve, record);
+    tx.onerror = () => finish(reject, tx.error || new Error('Failed to load autosave'));
+    tx.onabort = () => finish(reject, tx.error || new Error('Autosave read aborted'));
+  });
+}
+
+/**
+ * Clears the persisted canvas autosave (called on Reset).
+ */
+export async function clearCanvasAutosave() {
+  const db = await openTransferDB();
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        try { db.close(); } catch (_) {}
+        reject(new Error('Autosave clear timed out'));
+      }
+    }, 8000);
+    const finish = (fn, val) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try { db.close(); } catch (_) {}
+      fn(val);
+    };
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    tx.objectStore(STORE_NAME).delete(AUTOSAVE_KEY);
+    tx.oncomplete = () => finish(resolve, true);
+    tx.onerror = () => finish(reject, tx.error || new Error('Failed to clear autosave'));
+    tx.onabort = () => finish(reject, tx.error || new Error('Autosave clear aborted'));
+  });
+}

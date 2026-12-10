@@ -15,6 +15,9 @@ import {
   consumePaperTransfer,
   canvasToTransferData,
   blobToDrawable,
+  saveCanvasAutosave,
+  loadCanvasAutosave,
+  clearCanvasAutosave,
 } from './paperTransfer.js';
 
 if (import.meta.hot) {
@@ -523,6 +526,26 @@ async function init() {
       startFetchPaintMission();
     }
   } else {
+    try {
+      const saved = await loadCanvasAutosave();
+      if (saved && saved.colorBlob) {
+        if (Array.isArray(saved.palette) && saved.palette.length > 0) {
+          colorModal.setColors({ tins: saved.palette, paper: saved.paperHex || arena.getPaperColor() });
+          paintSystem.setTinColors(saved.palette);
+        }
+        if (saved.paperHex) arena.setPaperColor(saved.paperHex);
+        paperLayerCount = saved.layerCount || 1;
+        const [colorImg, bumpImg] = await Promise.all([
+          blobToDrawable(saved.colorBlob),
+          blobToDrawable(saved.bumpBlob),
+        ]);
+        paintSystem.importPaperLayer(colorImg, bumpImg);
+        if (colorImg && typeof colorImg.close === 'function') colorImg.close();
+        if (bumpImg && typeof bumpImg.close === 'function') bumpImg.close();
+      }
+    } catch (err) {
+      console.warn('Could not restore saved canvas:', err);
+    }
     setProgress(100, 'Ready');
     if (loaderEl) loaderEl.classList.add('fade-out');
     sessionStarted = true;
@@ -887,6 +910,21 @@ async function init() {
     downloadPng: () => {
       const btn = document.getElementById('btn-export-floor');
       if (btn) btn.click();
+    },
+    saveAutosave: async () => {
+      const curColors = colorModal.getColors();
+      await saveCanvasAutosave({
+        colorBlob: canvasToTransferData(paintSystem.colorCanvas),
+        bumpBlob: canvasToTransferData(paintSystem.bumpCanvas),
+        paperHex: arena.getPaperColor(),
+        palette: curColors.tins,
+        mode: 'pendulum',
+        layerCount: paperLayerCount,
+      });
+    },
+    clearAutosave: async () => {
+      paintSystem.clearPaint();
+      await clearCanvasAutosave();
     },
     getCanvas: () => paintSystem.colorCanvas,
     isStudioReady: () => sessionStarted && !colorModal.isOpen(),
