@@ -111,8 +111,8 @@ async function init() {
     azimuthDeg: Math.floor(Math.random() * 360) + 1,
     poweredMode: false,
     onWinchReady: () => {
-      // Once winched up to the new angle, only auto-release when the AI Director isn't running a fetch-paint move
-      if (!pendulum.poweredMode && !directorMoveTracker) {
+      // Once winched up to the new angle, briefly pause then drop & swing back and forth!
+      if (!pendulum.poweredMode) {
         autoReleaseTimer = 0.45;
       }
     },
@@ -170,6 +170,7 @@ async function init() {
   let grabDelayTimer = -1;
   let directorNextPotIdx = null;
   let directorMoveTracker = null;
+  let aiDirectorRef = null;
 
   function startFetchPaintMission() {
     if (!paintSystem || !ragdoll.autoWalkBack) return;
@@ -347,7 +348,11 @@ async function init() {
     autoStandUp: true,
     autoWalkBack: true,
     onStandUpComplete: () => {
-      if (ragdoll.autoWalkBack) {
+      if (!ragdoll.autoWalkBack) return;
+      // When AI Director is running, wait until it has assigned the next paint tin (directorNextPotIdx)
+      // so the man never fetches a random tin only to be interrupted mid-run!
+      if (aiDirectorRef?.isRunning?.() && directorNextPotIdx === null) return;
+      if (!paintSystem?.heldPot) {
         startFetchPaintMission();
       }
     },
@@ -526,6 +531,7 @@ async function init() {
     camera.position.copy(DEFAULT_CAM_POS);
     controls.target.copy(DEFAULT_CAM_TARGET);
     controls.update();
+    pendulum.release();
   }
 
   // =========================================================================
@@ -885,6 +891,7 @@ async function init() {
     getCanvas: () => paintSystem.colorCanvas,
     isStudioReady: () => sessionStarted && !colorModal.isOpen(),
     onDirectorActiveChange: (active) => {
+      pendulum.manualWinchOnly = !!active;
       if (active && (!sessionStarted || colorModal.isOpen())) {
         colorModal.close();
         sessionStarted = true;
@@ -903,10 +910,12 @@ async function init() {
         impactHeight: move.height,
         releaseAngleDeg,
         poweredMode: false,
+        deferCock: true,
       });
-      pendulum.cock(releaseAngleDeg, move.azimuth);
-      standYaw = pendulum.getFacingYawForMan ? pendulum.getFacingYawForMan() : standYaw;
       autoReleaseTimer = -1;
+      // Smoothly hoist the wrecking ball once to the new angle & compass azimuth, then onWinchReady releases it!
+      pendulum.winchToCocked(2.2, move.azimuth);
+      standYaw = pendulum.getFacingYawForMan ? pendulum.getFacingYawForMan() : standYaw;
       directorNextPotIdx = move.colorIdx;
       directorMoveTracker = {
         startTime: performance.now(),
@@ -915,12 +924,10 @@ async function init() {
         peakSpeed: 0,
         onComplete,
       };
-      // Let the man actually run to the table to fetch the paint tin and carry it back to the center!
-      if (ragdoll.state === 'standing' || ragdoll.state === 'walking-back') {
+      // Only send him to fetch paint if he's standing empty-handed — never interrupt him while already carrying paint!
+      if (ragdoll.state === 'standing' && !paintSystem.heldPot) {
         startFetchPaintMission();
       }
-      // If he is currently knocked down / recovering, onStandUpComplete will call startFetchPaintMission()
-      // automatically using directorNextPotIdx, and onArrived at STAND_POS will trigger autoReleaseTimer!
     },
     transferToMode: async (targetMode) => {
       const targetUrl = targetMode === 'spin' ? './spin.html?transfer=1' : './drop.html?transfer=1';
@@ -941,6 +948,7 @@ async function init() {
       window.location.href = targetUrl;
     },
   });
+  aiDirectorRef = aiDirector;
 
   // Time scale buttons (optional if present in DOM)
   const speedBtns = document.querySelectorAll('#speed-group button');
@@ -1264,7 +1272,7 @@ async function init() {
         if (isPendHit && relSpeed > 1.8) {
           pendulum.onStruckRagdoll(56.0);
         }
-        if (isPendHit && directorMoveTracker && relSpeed > 0.8) {
+        if (isPendHit && directorMoveTracker && relSpeed > 1.8) {
           directorMoveTracker.peakSpeed = Math.max(directorMoveTracker.peakSpeed, relSpeed);
           if (!directorMoveTracker.impacted) {
             directorMoveTracker.impacted = true;
@@ -1302,7 +1310,11 @@ async function init() {
     if (directorMoveTracker) {
       const elapsed = (now - directorMoveTracker.startTime) * 0.001;
       const sinceHit = directorMoveTracker.impacted ? (now - directorMoveTracker.impactTime) * 0.001 : 0;
-      if ((directorMoveTracker.impacted && sinceHit >= 2.8) || elapsed >= 24.0) {
+      if (
+        (directorMoveTracker.impacted && sinceHit >= 2.8) ||
+        (!paintSystem.heldPot && elapsed >= 28.0) ||
+        elapsed >= 45.0
+      ) {
         ragdoll.getCenterOfMass(com, interpAlpha);
         const launchDist = Math.hypot(com.x, com.z);
         const done = directorMoveTracker.onComplete;

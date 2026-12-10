@@ -540,10 +540,22 @@ export class GiantPendulum {
   /**
    * Reconfigures mass and/or impact height cleanly and re-cocks if currently held.
    */
-  configure({ mass, impactHeight, releaseAngleDeg, poweredMode }) {
+  configure({ mass, impactHeight, releaseAngleDeg, poweredMode, deferCock = false }) {
     const needRebuild =
       (mass !== undefined && Math.abs(mass - this.mass) > 0.5) ||
       (impactHeight !== undefined && Math.abs(impactHeight - this.impactHeight) > 0.005);
+
+    let prevElev = 0;
+    let prevAz = THREE.MathUtils.degToRad(this.azimuthDeg);
+    if (needRebuild && deferCock && this.body) {
+      const t = this.body.translation();
+      const dx = t.x - this.pivotX;
+      const dy = this.pivotY - t.y;
+      const dz = t.z - this.pivotZ;
+      const horiz = Math.hypot(dx, dz);
+      prevElev = Math.atan2(horiz, Math.max(0.01, dy));
+      prevAz = horiz > 0.08 ? Math.atan2(dz, dx) : prevAz;
+    }
 
     if (mass !== undefined) this.mass = mass;
     if (impactHeight !== undefined) this.impactHeight = impactHeight;
@@ -553,13 +565,16 @@ export class GiantPendulum {
     if (needRebuild) {
       const wasHeld = this.state === 'held';
       this._buildPendulumAssembly();
-      if (wasHeld) {
+      if (deferCock) {
+        this._snapToAngle(prevElev, prevAz);
+        this.state = 'swinging';
+      } else if (wasHeld) {
         this.cock(this.releaseAngleDeg);
       } else {
         this.cock(this.releaseAngleDeg);
         this.release();
       }
-    } else if (this.state === 'held') {
+    } else if (!deferCock && this.state === 'held') {
       this.cock(this.releaseAngleDeg);
     }
   }
@@ -672,7 +687,9 @@ export class GiantPendulum {
       }
 
       if (this._restTimer >= 0.60 || this._settleElapsed >= 6.8) {
-        this.winchToRandomAngle(2.2);
+        if (!this.manualWinchOnly) {
+          this.winchToRandomAngle(2.2);
+        }
       }
       return;
     }
